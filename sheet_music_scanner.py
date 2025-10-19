@@ -55,19 +55,18 @@ class SheetMusicScannerApp:
         
         # Initialize text extractor if available
         self.text_extractor = None
-        if TESSERACT_AVAILABLE:
-            try:
-                ocr_config = self.config.get("ocr", {})
-                tesseract_path = ocr_config.get("tesseract_path", "")
-                if tesseract_path:
-                    self.text_extractor = TextExtractor(tesseract_path=tesseract_path)
-                else:
-                    self.text_extractor = TextExtractor()
-                
-                if not self.text_extractor.is_tesseract_installed():
-                    self.text_extractor = None
-            except Exception:
-                self.text_extractor = None
+        try:
+            ocr_config = self.config.get("ocr", {})
+            ocr_engine = ocr_config.get("ocr_engine", "tesseract").lower()
+            tesseract_path = ocr_config.get("tesseract_path", "")
+            
+            self.text_extractor = TextExtractor(
+                tesseract_path=tesseract_path if tesseract_path else None,
+                ocr_engine=ocr_engine
+            )
+        except Exception as e:
+            print(f"OCR initialization warning: {e}")
+            self.text_extractor = None
         
         # State variables
         self.is_scanning = False
@@ -160,6 +159,9 @@ class SheetMusicScannerApp:
         
         ttk.Button(control_frame, text="Image Settings", 
                   command=self.show_image_settings).pack(side=tk.LEFT, padx=2)
+        
+        ttk.Button(control_frame, text="OCR Settings", 
+                  command=self.show_ocr_settings).pack(side=tk.LEFT, padx=2)
         
         # Status label
         self.status_label = ttk.Label(left_panel, text="Ready", relief=tk.SUNKEN)
@@ -289,6 +291,7 @@ class SheetMusicScannerApp:
             denoise_strength=img_config.get("denoise_strength", 5),
             contrast_clip_limit=img_config.get("contrast_clip_limit", 2.0),
             white_balance=img_config.get("white_balance_auto", True),
+            whiten_background=img_config.get("whiten_background", 0),
             brightness_adjustment=img_config.get("brightness_adjustment", 0),
             sharpness=img_config.get("sharpness", 0),
             convert_to_monochrome=img_config.get("convert_to_monochrome", False),
@@ -397,7 +400,7 @@ class SheetMusicScannerApp:
         """Show dialog to adjust image processing settings."""
         dialog = tk.Toplevel(self.root)
         dialog.title("Image Processing Settings")
-        dialog.geometry("550x700")
+        dialog.geometry("550x750")
         dialog.transient(self.root)
         dialog.grab_set()
         
@@ -409,6 +412,7 @@ class SheetMusicScannerApp:
         contrast_var = tk.DoubleVar(value=img_config.get("contrast_clip_limit", 2.0))
         contrast_method_var = tk.StringVar(value=img_config.get("contrast_method", "clahe"))
         white_balance_var = tk.BooleanVar(value=img_config.get("white_balance_auto", True))
+        whiten_background_var = tk.IntVar(value=img_config.get("whiten_background", 0))
         brightness_var = tk.IntVar(value=img_config.get("brightness_adjustment", 0))
         sharpness_var = tk.IntVar(value=img_config.get("sharpness", 0))
         enhance_contrast_var = tk.BooleanVar(value=img_config.get("enhance_contrast", True))
@@ -467,6 +471,15 @@ class SheetMusicScannerApp:
         white_balance_check.grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=5)
         row += 1
         
+        # Background whitening
+        ttk.Label(settings_frame, text="Background Whitening (0-100):").grid(row=row, column=0, sticky=tk.W, pady=5)
+        whiten_scale = ttk.Scale(settings_frame, from_=0, to=100, variable=whiten_background_var, orient=tk.HORIZONTAL)
+        whiten_scale.grid(row=row, column=1, sticky=tk.EW, pady=5, padx=5)
+        whiten_label = ttk.Label(settings_frame, text=str(whiten_background_var.get()))
+        whiten_label.grid(row=row, column=2, sticky=tk.W, pady=5)
+        whiten_background_var.trace_add("write", lambda *args: whiten_label.config(text=str(int(whiten_background_var.get()))))
+        row += 1
+        
         # Brightness adjustment
         ttk.Label(settings_frame, text="Brightness Adjustment (-100 to +100):").grid(row=row, column=0, sticky=tk.W, pady=5)
         brightness_scale = ttk.Scale(settings_frame, from_=-100, to=100, variable=brightness_var, orient=tk.HORIZONTAL)
@@ -518,6 +531,8 @@ class SheetMusicScannerApp:
             "  - CLAHE: Adaptive local contrast (best for varied lighting)\n"
             "  - Histogram: Global histogram equalization (strongest effect)\n"
             "• White Balance: Corrects color temperature for neutral colors\n"
+            "• Background Whitening: Removes brown/yellow tint from paper\n"
+            "  (increases as you move slider right - makes backgrounds whiter)\n"
             "• Brightness: Makes image lighter (positive) or darker (negative)\n"
             "• Sharpness: Enhances edges and details\n"
             "• Monochrome: Converts to pure black & white (ideal for sheet music)\n"
@@ -537,6 +552,7 @@ class SheetMusicScannerApp:
             self.config["image_processing"]["denoise_strength"] = int(denoise_var.get())
             self.config["image_processing"]["contrast_clip_limit"] = float(contrast_var.get())
             self.config["image_processing"]["white_balance_auto"] = white_balance_var.get()
+            self.config["image_processing"]["whiten_background"] = int(whiten_background_var.get())
             self.config["image_processing"]["brightness_adjustment"] = int(brightness_var.get())
             self.config["image_processing"]["sharpness"] = int(sharpness_var.get())
             self.config["image_processing"]["enhance_contrast"] = enhance_contrast_var.get()
@@ -555,6 +571,7 @@ class SheetMusicScannerApp:
             denoise_var.set(5)
             contrast_var.set(2.0)
             white_balance_var.set(True)
+            whiten_background_var.set(0)
             brightness_var.set(0)
             sharpness_var.set(0)
             enhance_contrast_var.set(True)
@@ -564,6 +581,188 @@ class SheetMusicScannerApp:
         
         ttk.Button(button_frame, text="Apply", command=apply_settings).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Reset Defaults", command=reset_defaults).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="Cancel", command=dialog.destroy).pack(side=tk.LEFT, padx=5)
+        
+        # Center the dialog
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() // 2) - (dialog.winfo_width() // 2)
+        y = (dialog.winfo_screenheight() // 2) - (dialog.winfo_height() // 2)
+        dialog.geometry(f"+{x}+{y}")
+    
+    def show_ocr_settings(self):
+        """Show dialog to configure OCR engine settings."""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("OCR Settings")
+        dialog.geometry("600x550")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        # Get current OCR settings
+        ocr_config = self.config.get("ocr", {})
+        current_engine = ocr_config.get("ocr_engine", "tesseract").lower()
+        tesseract_path = ocr_config.get("tesseract_path", "")
+        
+        # Main frame with padding
+        main_frame = ttk.Frame(dialog, padding="10")
+        main_frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Title
+        ttk.Label(main_frame, text="OCR Engine Settings", 
+                 font=("Arial", 12, "bold")).pack(pady=(0, 10))
+        
+        # Description
+        desc_frame = ttk.LabelFrame(main_frame, text="About OCR Engines", padding="10")
+        desc_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        desc_text = (
+            "Choose the OCR engine to use for text extraction from sheet music.\n"
+            "Different engines have different accuracy levels and requirements."
+        )
+        ttk.Label(desc_frame, text=desc_text, justify=tk.LEFT, wraplength=550).pack()
+        
+        # Engine selection frame
+        engine_frame = ttk.LabelFrame(main_frame, text="Select OCR Engine", padding="10")
+        engine_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
+        
+        # Create variable for engine selection
+        engine_var = tk.StringVar(value=current_engine)
+        
+        # Tesseract option
+        tesseract_radio = ttk.Radiobutton(
+            engine_frame, 
+            text="Tesseract OCR (Local)", 
+            variable=engine_var, 
+            value="tesseract"
+        )
+        tesseract_radio.pack(anchor=tk.W, pady=5)
+        
+        tesseract_info = (
+            "• Free and open-source OCR engine\n"
+            "• Runs locally on your computer\n"
+            "• Good for basic text extraction\n"
+            "• Requires Tesseract installation"
+        )
+        ttk.Label(engine_frame, text=tesseract_info, justify=tk.LEFT, 
+                 foreground="gray").pack(anchor=tk.W, padx=20, pady=(0, 10))
+        
+        # EasyOCR option
+        easyocr_radio = ttk.Radiobutton(
+            engine_frame, 
+            text="EasyOCR (Deep Learning)", 
+            variable=engine_var, 
+            value="easyocr"
+        )
+        easyocr_radio.pack(anchor=tk.W, pady=5)
+        
+        easyocr_info = (
+            "• Deep learning-based OCR (more accurate)\n"
+            "• Runs locally on your computer\n"
+            "• Better for decorative fonts in sheet music\n"
+            "• Requires: pip install easyocr\n"
+            "• Downloads models on first use (~100MB)"
+        )
+        ttk.Label(engine_frame, text=easyocr_info, justify=tk.LEFT, 
+                 foreground="gray").pack(anchor=tk.W, padx=20, pady=(0, 10))
+        
+        # Azure option
+        azure_radio = ttk.Radiobutton(
+            engine_frame, 
+            text="Azure AI Vision (Cloud)", 
+            variable=engine_var, 
+            value="azure"
+        )
+        azure_radio.pack(anchor=tk.W, pady=5)
+        
+        azure_info = (
+            "• Microsoft Azure cloud-based OCR (most accurate)\n"
+            "• Best accuracy for complex fonts\n"
+            "• Requires Azure subscription and API keys\n"
+            "• Requires: pip install azure-ai-vision\n"
+            "• Set environment variables:\n"
+            "  - AZURE_VISION_ENDPOINT\n"
+            "  - AZURE_VISION_KEY"
+        )
+        ttk.Label(engine_frame, text=azure_info, justify=tk.LEFT, 
+                 foreground="gray").pack(anchor=tk.W, padx=20, pady=(0, 10))
+        
+        # Tesseract path configuration (only for Tesseract)
+        tesseract_frame = ttk.LabelFrame(main_frame, text="Tesseract Path (Optional)", padding="10")
+        tesseract_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        path_var = tk.StringVar(value=tesseract_path)
+        
+        ttk.Label(tesseract_frame, text="Custom Tesseract executable path:").pack(anchor=tk.W, pady=(0, 5))
+        
+        path_entry_frame = ttk.Frame(tesseract_frame)
+        path_entry_frame.pack(fill=tk.X)
+        
+        path_entry = ttk.Entry(path_entry_frame, textvariable=path_var)
+        path_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+        
+        def browse_tesseract():
+            filename = filedialog.askopenfilename(
+                title="Select Tesseract executable",
+                filetypes=[("Executable files", "*.exe"), ("All files", "*.*")]
+            )
+            if filename:
+                path_var.set(filename)
+        
+        ttk.Button(path_entry_frame, text="Browse...", command=browse_tesseract).pack(side=tk.LEFT)
+        
+        ttk.Label(tesseract_frame, text="Leave empty to use system default", 
+                 foreground="gray", font=("Arial", 9)).pack(anchor=tk.W, pady=(5, 0))
+        
+        # Buttons
+        button_frame = ttk.Frame(main_frame)
+        button_frame.pack(fill=tk.X, pady=10)
+        
+        def apply_settings():
+            """Apply the OCR settings and reinitialize text extractor."""
+            if "ocr" not in self.config:
+                self.config["ocr"] = {}
+            
+            self.config["ocr"]["ocr_engine"] = engine_var.get()
+            self.config["ocr"]["tesseract_path"] = path_var.get()
+            
+            # Save config
+            self.save_config()
+            
+            # Reinitialize text extractor with new settings
+            try:
+                tesseract_path_value = path_var.get() if path_var.get() else None
+                self.text_extractor = TextExtractor(
+                    tesseract_path=tesseract_path_value,
+                    ocr_engine=engine_var.get()
+                )
+                messagebox.showinfo("Success", 
+                    f"OCR settings updated! Now using {engine_var.get().upper()} engine.\n\n"
+                    "Note: Make sure the required libraries are installed:\n"
+                    "- Tesseract: Download from GitHub\n"
+                    "- EasyOCR: pip install easyocr\n"
+                    "- Azure: pip install azure-ai-vision")
+            except Exception as e:
+                messagebox.showerror("Error", 
+                    f"Failed to initialize OCR engine: {str(e)}\n\n"
+                    "Please make sure the required libraries are installed.")
+            
+            dialog.destroy()
+        
+        def test_ocr():
+            """Test the selected OCR engine."""
+            try:
+                test_extractor = TextExtractor(
+                    tesseract_path=path_var.get() if path_var.get() else None,
+                    ocr_engine=engine_var.get()
+                )
+                messagebox.showinfo("Success", 
+                    f"{engine_var.get().upper()} OCR engine is available and working!")
+            except Exception as e:
+                messagebox.showerror("Error", 
+                    f"Failed to initialize {engine_var.get().upper()} OCR engine:\n\n{str(e)}\n\n"
+                    "Please check installation requirements.")
+        
+        ttk.Button(button_frame, text="Apply", command=apply_settings).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="Test", command=test_ocr).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Cancel", command=dialog.destroy).pack(side=tk.LEFT, padx=5)
         
         # Center the dialog

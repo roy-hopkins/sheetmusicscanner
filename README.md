@@ -13,7 +13,7 @@ A Python application for bulk scanning sheet music using a webcam. The applicati
 - **Live Preview**: See detected edges in real-time before capturing
 - **Page Management**: Review, delete, and reorder captured pages
 - **PDF Generation**: Combine all scanned pages into a single high-quality PDF document
-- **Text Extraction (OCR)**: Extract text from the first page using Tesseract OCR
+- **Text Extraction (OCR)**: Extract text using Tesseract, EasyOCR, or Azure AI Vision - choose the best engine for your needs
 - **High Resolution**: Automatically detects and uses maximum camera resolution
 - **Customizable Settings**: Adjust camera settings, edge detection parameters, and output quality
 - **User-Friendly GUI**: Easy-to-use graphical interface built with Tkinter
@@ -37,17 +37,25 @@ cd SheetMusicCatalogue
 pip install -r requirements.txt
 ```
 
-3. (Optional) Install Tesseract OCR for text extraction:
+3. (Optional) Install OCR for text extraction - Choose ONE of the following:
+
+   **Option 1: Tesseract OCR** (Good accuracy, easy setup)
    - **Windows**: Download and install from [GitHub](https://github.com/UB-Mannheim/tesseract/wiki)
    - **Linux**: `sudo apt-get install tesseract-ocr`
    - **macOS**: `brew install tesseract`
+   - Install Python library: `pip install pytesseract`
    
-   After installation, if Tesseract is not in your PATH, add the path to `config.json`:
-   ```json
-   "ocr": {
-     "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
-   }
-   ```
+   **Option 2: EasyOCR** (Better accuracy - Linux/Mac only)
+   - Install: `pip install easyocr`
+   - Models download automatically on first use (~100MB)
+   - ⚠️ **Windows users**: EasyOCR requires C++ build tools. Use Tesseract or Azure instead.
+   
+   **Option 3: Azure Computer Vision** (Best accuracy, requires Azure account)
+   - Install: `pip install requests` (you likely have this already)
+   - Create Azure Computer Vision resource (free tier available)
+   - Set environment variables: `AZURE_VISION_ENDPOINT` and `AZURE_VISION_KEY`
+   
+   📖 **For detailed installation instructions, see**: [docs/ocr_installation.md](docs/ocr_installation.md)
 
 ## Usage
 
@@ -79,23 +87,48 @@ python sheet_music_scanner.py
 
 ### Text Extraction (OCR)
 
-If you have Tesseract OCR installed, you can extract text from your scanned pages:
+The application supports **three OCR engines** for extracting text from sheet music:
 
+**🔧 Selecting OCR Engine:**
+1. Click the **"OCR Settings"** button in the main window
+2. Choose your preferred engine:
+   - **Tesseract**: Good accuracy, fast, local processing
+   - **EasyOCR**: Better accuracy, deep learning, local processing (recommended)
+   - **Azure AI Vision**: Best accuracy, cloud-based, requires Azure account
+3. Click "Test" to verify your setup
+4. Click "Apply" to save your choice
+
+**📄 Extracting Text:**
 1. Capture at least one page
 2. Click "Extract Text from First Page" button in the right panel
 3. The extracted text will appear in a new window
 4. You can copy the text to clipboard or save it to a file
 
-**Note**: OCR works best with:
+**✨ OCR works best with:**
 - Clear, high-contrast text (titles, composer names, lyrics)
 - Printed text (not handwritten)
 - Good quality scans with proper lighting
+- Background whitening enabled (removes brown/yellow tint)
+- Monochrome conversion for cleaner text
 
-OCR may not work well with musical notation itself, but is excellent for extracting metadata like:
-- Song titles
-- Composer names
-- Lyrics
-- Performance notes
+**📊 OCR Engine Comparison:**
+| Engine | Accuracy | Speed | Setup | Cost |
+|--------|----------|-------|-------|------|
+| Tesseract | Good | Fast | Easy | Free |
+| EasyOCR | Very Good | Moderate | Easy | Free |
+| Azure | Excellent | Fast | Moderate | Free tier available |
+
+**🎵 Best For:**
+- Song titles and composer names
+- Performance instructions (Allegro, Andante, etc.)
+- Lyrics and vocal text
+- Publisher information and edition details
+
+**ℹ️ Note**: OCR extracts text from the top region only (metadata area above first staff line). Musical notation itself is not extracted.
+
+📖 **For detailed OCR information, see**:
+- [OCR Engines Documentation](docs/ocr_engines.md)
+- [OCR Installation Guide](docs/ocr_installation.md)
 
 ### Setting Up Your Scanning Station
 

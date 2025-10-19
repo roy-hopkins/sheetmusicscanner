@@ -226,6 +226,62 @@ class ImageProcessor:
         
         return result
     
+    def whiten_background(self, image: np.ndarray, intensity: int = 50) -> np.ndarray:
+        """
+        Whiten the background of the image while preserving contrast with dark elements.
+        This is specifically designed for sheet music and documents with brown/yellow tint.
+        
+        Args:
+            image: Input image
+            intensity: Whitening intensity (0-100, 0=none, 50=medium, 100=maximum)
+            
+        Returns:
+            Whitened image
+        """
+        if intensity <= 0:
+            return image
+        
+        # Convert to LAB color space for better control
+        lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
+        l, a, b = cv2.split(lab)
+        
+        # Calculate the intensity factor (0.0 to 1.0)
+        factor = intensity / 100.0
+        
+        # Increase L channel (lightness) more for brighter pixels (background)
+        # This whitens the background while preserving dark text/notes
+        l_float = l.astype(np.float32)
+        
+        # Apply non-linear whitening: brighter pixels get pushed more toward white
+        # Dark pixels (text/notes) are preserved
+        l_max = np.max(l_float)
+        if l_max > 0:
+            # Normalize to 0-1
+            l_norm = l_float / 255.0
+            
+            # Apply power curve to push bright areas toward white
+            # Higher power = more aggressive whitening of backgrounds
+            power = 1.0 - (factor * 0.5)  # Range: 1.0 to 0.5
+            l_whitened = np.power(l_norm, power)
+            
+            # Scale back and apply intensity
+            l_result = l_float * (1 - factor) + (l_whitened * 255.0) * factor
+            l = np.clip(l_result, 0, 255).astype(np.uint8)
+        
+        # Reduce yellow/brown tint by neutralizing b channel (blue-yellow)
+        # Push b channel toward neutral (128) for bright areas
+        b_float = b.astype(np.float32)
+        l_mask = (l_float > 128).astype(np.float32)  # Only affect bright areas
+        b_neutral = 128 * np.ones_like(b_float)
+        b_result = b_float * (1 - factor * l_mask) + b_neutral * (factor * l_mask)
+        b = np.clip(b_result, 0, 255).astype(np.uint8)
+        
+        # Merge back
+        lab_whitened = cv2.merge([l, a, b])
+        result = cv2.cvtColor(lab_whitened, cv2.COLOR_LAB2BGR)
+        
+        return result
+    
     def apply_denoising(self, image: np.ndarray, strength: int = 5) -> np.ndarray:
         """
         Apply denoising to reduce image noise.
@@ -336,7 +392,8 @@ class ImageProcessor:
                      brightness_adjustment: int = 0,
                      sharpness: int = 0,
                      convert_to_monochrome: bool = False,
-                     monochrome_threshold: int = 200) -> np.ndarray:
+                     monochrome_threshold: int = 200,
+                     whiten_background: int = 0) -> np.ndarray:
         """
         Enhance the scanned image for better readability.
         
@@ -352,6 +409,7 @@ class ImageProcessor:
             sharpness: Sharpening strength (0-10)
             convert_to_monochrome: Whether to convert to pure black & white
             monochrome_threshold: Threshold for monochrome conversion (0-255)
+            whiten_background: Background whitening intensity (0-100, removes brown/yellow tint)
             
         Returns:
             Enhanced image
@@ -361,6 +419,10 @@ class ImageProcessor:
         # Apply white balance first (if enabled and not converting to monochrome)
         if white_balance and not convert_to_monochrome:
             result = self.apply_white_balance(result, method="auto")
+        
+        # Apply background whitening (removes brown/yellow tint)
+        if whiten_background > 0 and not convert_to_monochrome:
+            result = self.whiten_background(result, intensity=whiten_background)
         
         # Apply denoising
         if denoise_strength > 0:
@@ -439,7 +501,8 @@ class ImageProcessor:
                      brightness_adjustment: int = 0,
                      sharpness: int = 0,
                      convert_to_monochrome: bool = False,
-                     monochrome_threshold: int = 200) -> Tuple[bool, Optional[np.ndarray], Optional[np.ndarray]]:
+                     monochrome_threshold: int = 200,
+                     whiten_background: int = 0) -> Tuple[bool, Optional[np.ndarray], Optional[np.ndarray]]:
         """
         Complete processing pipeline: detect edges, correct perspective, and enhance.
         
@@ -458,6 +521,7 @@ class ImageProcessor:
             sharpness: Sharpening strength (0-10)
             convert_to_monochrome: Whether to convert to pure black & white
             monochrome_threshold: Threshold for monochrome conversion (0-255)
+            whiten_background: Background whitening intensity (0-100, removes brown/yellow tint)
             
         Returns:
             Tuple of (success, processed_image, detected_corners_visualization)
@@ -489,7 +553,8 @@ class ImageProcessor:
             brightness_adjustment=brightness_adjustment,
             sharpness=sharpness,
             convert_to_monochrome=convert_to_monochrome,
-            monochrome_threshold=monochrome_threshold
+            monochrome_threshold=monochrome_threshold,
+            whiten_background=whiten_background
         )
         
         return True, enhanced, vis_image

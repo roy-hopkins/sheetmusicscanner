@@ -14,11 +14,12 @@
         "target_width": 2480,
         "target_height": 3508,
         "apply_adaptive_threshold": false,
-        "enhance_contrast": false,
-        "contrast_method": "histogram",
+        "enhance_contrast": true,
+        "contrast_method": "clahe",
         "denoise_strength": 4,
         "contrast_clip_limit": 1.0,
         "white_balance_auto": true,
+        "whiten_background": 50,
         "brightness_adjustment": 0,
         "sharpness": 2,
         "convert_to_monochrome": false,
@@ -31,6 +32,7 @@
         "pdf_compression": true
     },
     "ocr": {
-        "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
+        "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+        "ocr_engine": "azure"
     }
 }
