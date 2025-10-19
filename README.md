@@ -6,9 +6,12 @@ A Python application for bulk scanning sheet music using a webcam. The applicati
 
 - **Real-time Edge Detection**: Automatically detects the edges of sheet music pages using computer vision
 - **Perspective Correction**: Corrects skew and perspective distortion for perfectly aligned scans
+- **Auto-Rotation**: Automatically rotates landscape pages to portrait orientation
 - **Live Preview**: See detected edges in real-time before capturing
 - **Page Management**: Review, delete, and reorder captured pages
 - **PDF Generation**: Combine all scanned pages into a single high-quality PDF document
+- **Text Extraction (OCR)**: Extract text from the first page using Tesseract OCR
+- **High Resolution**: Automatically detects and uses maximum camera resolution
 - **Customizable Settings**: Adjust camera settings, edge detection parameters, and output quality
 - **User-Friendly GUI**: Easy-to-use graphical interface built with Tkinter
 
@@ -31,6 +34,18 @@ cd SheetMusicCatalogue
 pip install -r requirements.txt
 ```
 
+3. (Optional) Install Tesseract OCR for text extraction:
+   - **Windows**: Download and install from [GitHub](https://github.com/UB-Mannheim/tesseract/wiki)
+   - **Linux**: `sudo apt-get install tesseract-ocr`
+   - **macOS**: `brew install tesseract`
+   
+   After installation, if Tesseract is not in your PATH, add the path to `config.json`:
+   ```json
+   "ocr": {
+     "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
+   }
+   ```
+
 ## Usage
 
 ### Quick Start
@@ -50,12 +65,34 @@ python sheet_music_scanner.py
 
 6. When finished, press **Ctrl+S** or click "Save PDF" to generate your PDF document
 
+7. (Optional) Click "Extract Text from First Page" to use OCR on the first captured page
+
 ### Keyboard Shortcuts
 
 - **Space**: Capture current page
 - **Ctrl+S**: Save PDF
 - **Escape**: Stop scanning
 - **Delete**: Delete selected page
+
+### Text Extraction (OCR)
+
+If you have Tesseract OCR installed, you can extract text from your scanned pages:
+
+1. Capture at least one page
+2. Click "Extract Text from First Page" button in the right panel
+3. The extracted text will appear in a new window
+4. You can copy the text to clipboard or save it to a file
+
+**Note**: OCR works best with:
+- Clear, high-contrast text (titles, composer names, lyrics)
+- Printed text (not handwritten)
+- Good quality scans with proper lighting
+
+OCR may not work well with musical notation itself, but is excellent for extracting metadata like:
+- Song titles
+- Composer names
+- Lyrics
+- Performance notes
 
 ### Setting Up Your Scanning Station
 

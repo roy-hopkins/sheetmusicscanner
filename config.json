@@ -21,5 +21,8 @@
     "image_format": "jpg",
     "pdf_quality": 95,
     "pdf_compression": true
+  },
+  "ocr": {
+    "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
   }
 }

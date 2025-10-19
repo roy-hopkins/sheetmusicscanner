@@ -46,7 +46,14 @@ class PageManager:
         filepath = os.path.join(self.temp_dir, filename)
         
         # Save the image
-        cv2.imwrite(filepath, image)
+        success = cv2.imwrite(filepath, image)
+        
+        if not success:
+            raise IOError(f"Failed to save image to {filepath}")
+        
+        # Verify the file was written and is not empty
+        if not os.path.exists(filepath) or os.path.getsize(filepath) == 0:
+            raise IOError(f"Image file was not written properly: {filepath}")
         
         self.pages.append(filepath)
         return filepath

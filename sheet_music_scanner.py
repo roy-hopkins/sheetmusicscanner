@@ -14,6 +14,7 @@ from webcam_capture import WebcamCapture
 from image_processor import ImageProcessor
 from page_manager import PageManager
 from pdf_generator import PDFGenerator
+from text_extractor import TextExtractor, TESSERACT_AVAILABLE
 
 
 class SheetMusicScannerApp:
@@ -51,6 +52,22 @@ class SheetMusicScannerApp:
         self.pdf_generator = PDFGenerator(
             output_dir=output_config.get("default_output_dir", "scanned_sheets")
         )
+        
+        # Initialize text extractor if available
+        self.text_extractor = None
+        if TESSERACT_AVAILABLE:
+            try:
+                ocr_config = self.config.get("ocr", {})
+                tesseract_path = ocr_config.get("tesseract_path", "")
+                if tesseract_path:
+                    self.text_extractor = TextExtractor(tesseract_path=tesseract_path)
+                else:
+                    self.text_extractor = TextExtractor()
+                
+                if not self.text_extractor.is_tesseract_installed():
+                    self.text_extractor = None
+            except Exception:
+                self.text_extractor = None
         
         # State variables
         self.is_scanning = False
@@ -174,6 +191,18 @@ class SheetMusicScannerApp:
         
         ttk.Button(page_btn_frame, text="Preview Page", 
                   command=self.preview_selected_page).pack(fill=tk.X, pady=2)
+        
+        # Separator
+        ttk.Separator(page_btn_frame, orient='horizontal').pack(fill=tk.X, pady=5)
+        
+        # OCR button
+        if self.text_extractor:
+            ttk.Button(page_btn_frame, text="Extract Text from First Page", 
+                      command=self.extract_text_from_first_page).pack(fill=tk.X, pady=2)
+        else:
+            ocr_label = ttk.Label(page_btn_frame, text="OCR not available\n(Install Tesseract)", 
+                                 foreground="gray", font=("Arial", 8))
+            ocr_label.pack(fill=tk.X, pady=2)
     
     def toggle_scanning(self):
         """Start or stop scanning mode."""
@@ -381,6 +410,257 @@ class SheetMusicScannerApp:
         except Exception as e:
             messagebox.showerror("Error", f"Failed to create PDF: {str(e)}")
             self.status_label.config(text="PDF generation failed")
+    
+    def extract_text_from_first_page(self):
+        """Extract and display text from the first captured page using OCR."""
+        if self.page_manager.get_page_count() == 0:
+            messagebox.showwarning("Warning", "No pages captured yet")
+            return
+        
+        if not self.text_extractor:
+            messagebox.showerror("Error", "OCR is not available. Please install Tesseract OCR.")
+            return
+        
+        # Get the first page
+        first_page = self.page_manager.get_page(0)
+        if first_page is None:
+            messagebox.showerror("Error", "Could not load first page")
+            return
+        
+        # Validate that the image is not empty
+        if first_page.size == 0:
+            messagebox.showerror("Error", "First page image is empty")
+            return
+        
+        print(f"DEBUG: First page shape: {first_page.shape}")  # Debug output
+        
+        # Ask user for preprocessing mode
+        mode_window = tk.Toplevel(self.root)
+        mode_window.title("OCR Settings")
+        mode_window.geometry("450x350")
+        mode_window.transient(self.root)
+        mode_window.grab_set()
+        
+        ttk.Label(mode_window, text="OCR Extraction Settings", 
+                 font=("Arial", 11, "bold")).pack(pady=10)
+        
+        # Extraction region
+        ttk.Label(mode_window, text="Extraction Region:", 
+                 font=("Arial", 9, "bold")).pack(anchor=tk.W, padx=20, pady=(5, 2))
+        
+        extract_metadata = tk.BooleanVar(value=True)
+        ttk.Checkbutton(mode_window, text="Extract metadata only (above first staff) - Recommended", 
+                       variable=extract_metadata).pack(anchor=tk.W, padx=40)
+        
+        ttk.Label(mode_window, text="Unchecking will attempt OCR on entire page (slower, more errors)",
+                 font=("Arial", 8), foreground="gray").pack(anchor=tk.W, padx=60)
+        
+        # Preprocessing mode
+        ttk.Label(mode_window, text="\nPreprocessing Mode:", 
+                 font=("Arial", 9, "bold")).pack(anchor=tk.W, padx=20, pady=(10, 2))
+        
+        ttk.Label(mode_window, text="Light: Minimal processing (recommended for clean scans)\n"
+                               "Medium: Moderate enhancement (most sheet music)\n"
+                               "Heavy: Aggressive processing (poor quality scans)\n"
+                               "None: No preprocessing",
+                 justify=tk.LEFT, font=("Arial", 8)).pack(padx=40, pady=5)
+        
+        selected_mode = tk.StringVar(value="light")
+        
+        ttk.Radiobutton(mode_window, text="Light (Recommended)", 
+                       variable=selected_mode, value="light").pack(anchor=tk.W, padx=40)
+        ttk.Radiobutton(mode_window, text="Medium", 
+                       variable=selected_mode, value="medium").pack(anchor=tk.W, padx=40)
+        ttk.Radiobutton(mode_window, text="Heavy", 
+                       variable=selected_mode, value="heavy").pack(anchor=tk.W, padx=40)
+        ttk.Radiobutton(mode_window, text="None", 
+                       variable=selected_mode, value="none").pack(anchor=tk.W, padx=40)
+        
+        result = {"mode": None, "metadata_only": True}
+        
+        def on_ok():
+            result["mode"] = selected_mode.get()
+            result["metadata_only"] = extract_metadata.get()
+            mode_window.destroy()
+        
+        def on_cancel():
+            mode_window.destroy()
+        
+        btn_frame = ttk.Frame(mode_window)
+        btn_frame.pack(pady=10)
+        ttk.Button(btn_frame, text="OK", command=on_ok).pack(side=tk.LEFT, padx=5)
+        ttk.Button(btn_frame, text="Cancel", command=on_cancel).pack(side=tk.LEFT, padx=5)
+        
+        mode_window.wait_window()
+        
+        if result["mode"] is None:
+            return
+        
+        # Create a progress window
+        progress_window = tk.Toplevel(self.root)
+        progress_window.title("Extracting Text...")
+        progress_window.geometry("300x100")
+        ttk.Label(progress_window, text="Processing image with OCR...\nThis may take a moment.", 
+                 justify=tk.CENTER).pack(expand=True)
+        progress_window.update()
+        
+        try:
+            # Extract text with selected preprocessing
+            extracted_text = self.text_extractor.extract_text(
+                first_page, 
+                preprocess=result["mode"],
+                metadata_only=result["metadata_only"]
+            )
+            
+            # Close progress window
+            progress_window.destroy()
+            
+            # Create text display window
+            text_window = tk.Toplevel(self.root)
+            text_window.title("Extracted Text from First Page")
+            text_window.geometry("600x500")
+            
+            # Create text widget with scrollbar
+            text_frame = ttk.Frame(text_window)
+            text_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+            
+            scrollbar = ttk.Scrollbar(text_frame)
+            scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+            
+            text_widget = tk.Text(text_frame, wrap=tk.WORD, yscrollcommand=scrollbar.set,
+                                 font=("Courier New", 10))
+            text_widget.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            scrollbar.config(command=text_widget.yview)
+            
+            # Insert extracted text
+            if extracted_text:
+                text_widget.insert(1.0, extracted_text)
+                region_text = "Metadata Region Only" if result["metadata_only"] else "Full Page"
+                text_widget.insert(1.0, f"--- Region: {region_text} | Preprocessing: {result['mode'].upper()} ---\n\n")
+            else:
+                text_widget.insert(1.0, "No text was detected in the image.\n\n"
+                                      "Tips:\n"
+                                      "- Try a different preprocessing mode\n"
+                                      "- Ensure the image has clear, readable text\n"
+                                      "- Check that the scan quality is good\n"
+                                      "- OCR works best with printed text, not musical notation")
+            
+            text_widget.config(state=tk.DISABLED)  # Make read-only
+            
+            # Add buttons
+            button_frame = ttk.Frame(text_window)
+            button_frame.pack(fill=tk.X, padx=10, pady=(0, 10))
+            
+            def show_preprocessed_image():
+                """Show what the preprocessed image looks like."""
+                # Get the metadata region if that's what was used
+                if result["metadata_only"]:
+                    processing_image, crop_y = self.text_extractor.extract_metadata_region(first_page)
+                else:
+                    processing_image = first_page
+                    crop_y = None
+                
+                preprocessed = self.text_extractor.preprocess_for_ocr(processing_image, mode=result["mode"])
+                
+                # Create a visualization showing where the crop line is on the original
+                if result["metadata_only"] and crop_y:
+                    # Show both the full image with crop line and the extracted region
+                    vis_full = first_page.copy()
+                    cv2.line(vis_full, (0, crop_y), (vis_full.shape[1], crop_y), (0, 255, 0), 3)
+                    cv2.putText(vis_full, "OCR Extraction Region (above green line)", 
+                               (10, crop_y - 10), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+                    
+                    # Create preview window with two images
+                    preview_window = tk.Toplevel(text_window)
+                    preview_window.title(f"OCR Region Preview")
+                    
+                    # Top: Show full image with crop line
+                    frame1 = ttk.Frame(preview_window)
+                    frame1.pack(padx=10, pady=10)
+                    ttk.Label(frame1, text="Full Page (green line shows extraction boundary)", 
+                             font=("Arial", 10, "bold")).pack()
+                    
+                    # Resize full image for display
+                    max_height = 400
+                    h, w = vis_full.shape[:2]
+                    aspect = w / h
+                    display_height = min(max_height, h)
+                    display_width = int(display_height * aspect)
+                    display_full = cv2.resize(vis_full, (display_width, display_height))
+                    display_full = cv2.cvtColor(display_full, cv2.COLOR_BGR2RGB)
+                    
+                    img_full = Image.fromarray(display_full)
+                    imgtk_full = ImageTk.PhotoImage(image=img_full)
+                    label_full = ttk.Label(frame1, image=imgtk_full)
+                    label_full.image = imgtk_full
+                    label_full.pack()
+                    
+                    # Bottom: Show preprocessed extraction region
+                    frame2 = ttk.Frame(preview_window)
+                    frame2.pack(padx=10, pady=10)
+                    ttk.Label(frame2, text=f"Preprocessed Extraction Region ({result['mode']} mode)", 
+                             font=("Arial", 10, "bold")).pack()
+                else:
+                    # Create preview window
+                    preview_window = tk.Toplevel(text_window)
+                    preview_window.title(f"Preprocessed Image ({result['mode']} mode)")
+                    frame2 = preview_window
+                
+                # Show preprocessed image
+                max_height = 400
+                if len(preprocessed.shape) == 2:
+                    h, w = preprocessed.shape
+                else:
+                    h, w = preprocessed.shape[:2]
+                aspect = w / h
+                display_height = min(max_height, h)
+                display_width = int(display_height * aspect)
+                display_image = cv2.resize(preprocessed, (display_width, display_height))
+                
+                # Convert to RGB for display
+                if len(display_image.shape) == 2:
+                    display_image = cv2.cvtColor(display_image, cv2.COLOR_GRAY2RGB)
+                else:
+                    display_image = cv2.cvtColor(display_image, cv2.COLOR_BGR2RGB)
+                
+                img = Image.fromarray(display_image)
+                imgtk = ImageTk.PhotoImage(image=img)
+                
+                label = ttk.Label(frame2, image=imgtk)
+                label.image = imgtk
+                label.pack()
+            
+            def copy_to_clipboard():
+                self.root.clipboard_clear()
+                self.root.clipboard_append(extracted_text)
+                messagebox.showinfo("Copied", "Text copied to clipboard!")
+            
+            ttk.Button(button_frame, text="View Preprocessed Image", 
+                      command=show_preprocessed_image).pack(side=tk.LEFT, padx=5)
+            
+            ttk.Button(button_frame, text="Copy to Clipboard", 
+                      command=copy_to_clipboard).pack(side=tk.LEFT, padx=5)
+            
+            def save_to_file():
+                filename = filedialog.asksaveasfilename(
+                    defaultextension=".txt",
+                    filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
+                    title="Save extracted text"
+                )
+                if filename:
+                    with open(filename, 'w', encoding='utf-8') as f:
+                        f.write(extracted_text)
+                    messagebox.showinfo("Saved", f"Text saved to {filename}")
+            
+            ttk.Button(button_frame, text="Save to File", 
+                      command=save_to_file).pack(side=tk.LEFT, padx=5)
+            
+            ttk.Button(button_frame, text="Close", 
+                      command=text_window.destroy).pack(side=tk.RIGHT, padx=5)
+            
+        except Exception as e:
+            progress_window.destroy()
+            messagebox.showerror("Error", f"Failed to extract text: {str(e)}")
     
     def on_closing(self):
         """Handle application closing."""
