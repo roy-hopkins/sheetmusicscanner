@@ -1,0 +1,25 @@
+{
+  "camera_index": 0,
+  "camera_resolution": {
+    "width": 2592,
+    "height": 1944
+  },
+  "edge_detection": {
+    "canny_threshold1": 50,
+    "canny_threshold2": 150,
+    "min_contour_area": 50000,
+    "epsilon_factor": 0.02
+  },
+  "image_processing": {
+    "target_width": 2480,
+    "target_height": 3508,
+    "apply_adaptive_threshold": false,
+    "enhance_contrast": true
+  },
+  "output": {
+    "default_output_dir": "scanned_sheets",
+    "image_format": "jpg",
+    "pdf_quality": 95,
+    "pdf_compression": true
+  }
+}
