@@ -176,9 +176,167 @@ class ImageProcessor:
         
         return warped
     
+    def apply_white_balance(self, image: np.ndarray, method: str = "auto") -> np.ndarray:
+        """
+        Apply white balance correction to the image.
+        
+        Args:
+            image: Input image (BGR format)
+            method: White balance method - "auto", "grayworld", or "none"
+            
+        Returns:
+            White balanced image
+        """
+        if method == "none" or image is None:
+            return image
+        
+        result = image.copy()
+        
+        if method == "auto":
+            # Improved white balance for predominantly white images (like sheet music)
+            b, g, r = cv2.split(result)
+            
+            # Use the 95th percentile for white reference
+            # This represents the brightest parts (white paper) while avoiding outliers
+            b_ref = np.percentile(b, 95)
+            g_ref = np.percentile(g, 95)
+            r_ref = np.percentile(r, 95)
+            
+            # Find the maximum reference (should be close to white for sheet music)
+            max_ref = max(b_ref, g_ref, r_ref)
+            
+            # Only apply white balance if there's a detectable color cast
+            # and the max reference is reasonably bright (> 200)
+            if max_ref > 200 and max(abs(b_ref - g_ref), abs(g_ref - r_ref), abs(r_ref - b_ref)) > 3:
+                # Calculate scaling factors to bring all channels to max_ref
+                b_scale = max_ref / max(b_ref, 1)
+                g_scale = max_ref / max(g_ref, 1)
+                r_scale = max_ref / max(r_ref, 1)
+                
+                # Apply scaling with safeguards
+                b = np.clip(b.astype(np.float32) * b_scale, 0, 255).astype(np.uint8)
+                g = np.clip(g.astype(np.float32) * g_scale, 0, 255).astype(np.uint8)
+                r = np.clip(r.astype(np.float32) * r_scale, 0, 255).astype(np.uint8)
+                
+                result = cv2.merge([b, g, r])
+        
+        elif method == "grayworld":
+            # More sophisticated gray world algorithm
+            result = cv2.xphoto.createSimpleWB().balanceWhite(result)
+        
+        return result
+    
+    def apply_denoising(self, image: np.ndarray, strength: int = 5) -> np.ndarray:
+        """
+        Apply denoising to reduce image noise.
+        
+        Args:
+            image: Input image
+            strength: Denoising strength (0-20, 0=none, 10=medium, 20=strong)
+            
+        Returns:
+            Denoised image
+        """
+        if strength <= 0:
+            return image
+        
+        # Use fast non-local means denoising
+        if len(image.shape) == 3:
+            # Color image
+            denoised = cv2.fastNlMeansDenoisingColored(image, None, strength, strength, 7, 21)
+        else:
+            # Grayscale image
+            denoised = cv2.fastNlMeansDenoising(image, None, strength, 7, 21)
+        
+        return denoised
+    
+    def adjust_brightness(self, image: np.ndarray, adjustment: int = 0) -> np.ndarray:
+        """
+        Adjust image brightness.
+        
+        Args:
+            image: Input image
+            adjustment: Brightness adjustment (-100 to +100, 0=no change)
+            
+        Returns:
+            Brightness-adjusted image
+        """
+        if adjustment == 0:
+            return image
+        
+        # Convert to HSV for brightness adjustment
+        hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV).astype(np.float32)
+        h, s, v = cv2.split(hsv)
+        
+        # Adjust value (brightness) channel
+        v = np.clip(v + adjustment, 0, 255)
+        
+        hsv = cv2.merge([h, s, v]).astype(np.uint8)
+        result = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+        
+        return result
+    
+    def apply_sharpening(self, image: np.ndarray, strength: int = 0) -> np.ndarray:
+        """
+        Apply sharpening to enhance edges.
+        
+        Args:
+            image: Input image
+            strength: Sharpening strength (0-10, 0=none)
+            
+        Returns:
+            Sharpened image
+        """
+        if strength <= 0:
+            return image
+        
+        # Create sharpening kernel
+        kernel = np.array([[-1, -1, -1],
+                          [-1,  9, -1],
+                          [-1, -1, -1]]) * (strength / 10.0)
+        kernel[1, 1] = 1 + (8 * strength / 10.0)
+        
+        # Apply kernel
+        sharpened = cv2.filter2D(image, -1, kernel)
+        
+        return sharpened
+    
+    def convert_to_monochrome(self, image: np.ndarray, threshold: int = 200) -> np.ndarray:
+        """
+        Convert image to pure black and white (monochrome).
+        
+        Args:
+            image: Input image (BGR format)
+            threshold: Threshold value for binarization (0-255)
+                      Values above threshold become white, below become black
+            
+        Returns:
+            Monochrome image (still in BGR format for consistency)
+        """
+        # Convert to grayscale
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        
+        # Apply binary threshold
+        # For sheet music: white paper (high values) should be white
+        # Black notes/text (low values) should be black
+        _, binary = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY)
+        
+        # Convert back to BGR for consistency with other processing
+        monochrome = cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR)
+        
+        return monochrome
+    
     def enhance_image(self, image: np.ndarray, 
                      apply_adaptive_threshold: bool = False,
-                     enhance_contrast: bool = True) -> np.ndarray:
+                     enhance_contrast: bool = True,
+                     contrast_method: str = "clahe",
+                     denoise_strength: int = 5,
+                     contrast_clip_limit: float = 2.0,
+                     white_balance: bool = True,
+                     brightness_adjustment: int = 0,
+                     sharpness: int = 0,
+                     convert_to_monochrome: bool = False,
+                     monochrome_threshold: int = 200) -> np.ndarray:
         """
         Enhance the scanned image for better readability.
         
@@ -186,26 +344,71 @@ class ImageProcessor:
             image: Input image
             apply_adaptive_threshold: Whether to apply adaptive thresholding
             enhance_contrast: Whether to enhance contrast
+            contrast_method: Method for contrast enhancement ("clahe", "simple", "histogram")
+            denoise_strength: Strength of denoising (0-20)
+            contrast_clip_limit: CLAHE clip limit for contrast (1.0-4.0)
+            white_balance: Whether to apply white balance correction
+            brightness_adjustment: Brightness adjustment (-100 to +100)
+            sharpness: Sharpening strength (0-10)
+            convert_to_monochrome: Whether to convert to pure black & white
+            monochrome_threshold: Threshold for monochrome conversion (0-255)
             
         Returns:
             Enhanced image
         """
         result = image.copy()
         
-        if enhance_contrast:
-            # Convert to LAB color space
-            lab = cv2.cvtColor(result, cv2.COLOR_BGR2LAB)
-            l, a, b = cv2.split(lab)
-            
-            # Apply CLAHE (Contrast Limited Adaptive Histogram Equalization)
-            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-            l = clahe.apply(l)
-            
-            # Merge channels and convert back to BGR
-            lab = cv2.merge([l, a, b])
-            result = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+        # Apply white balance first (if enabled and not converting to monochrome)
+        if white_balance and not convert_to_monochrome:
+            result = self.apply_white_balance(result, method="auto")
         
-        if apply_adaptive_threshold:
+        # Apply denoising
+        if denoise_strength > 0:
+            result = self.apply_denoising(result, strength=denoise_strength)
+        
+        # Adjust brightness
+        if brightness_adjustment != 0:
+            result = self.adjust_brightness(result, adjustment=brightness_adjustment)
+        
+        # Enhance contrast
+        if enhance_contrast:
+            if contrast_method == "simple":
+                # Simple global contrast enhancement - no blotchiness
+                # Works well for sheet music with uniform backgrounds
+                alpha = 1.0 + (contrast_clip_limit - 1.0) * 0.3  # Convert clip limit to alpha
+                beta = 0
+                result = cv2.convertScaleAbs(result, alpha=alpha, beta=beta)
+                
+            elif contrast_method == "histogram":
+                # Global histogram equalization - smooth and uniform
+                # Good for overall contrast without local artifacts
+                lab = cv2.cvtColor(result, cv2.COLOR_BGR2LAB)
+                l, a, b = cv2.split(lab)
+                l = cv2.equalizeHist(l)
+                lab = cv2.merge([l, a, b])
+                result = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+                
+            else:  # "clahe" (default)
+                # CLAHE with large tiles to avoid blotchiness
+                # Larger tiles = smoother, less localized processing
+                # 64x64 works well for predominantly uniform backgrounds (like white paper)
+                lab = cv2.cvtColor(result, cv2.COLOR_BGR2LAB)
+                l, a, b = cv2.split(lab)
+                clahe = cv2.createCLAHE(clipLimit=contrast_clip_limit, tileGridSize=(64, 64))
+                l = clahe.apply(l)
+                lab = cv2.merge([l, a, b])
+                result = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+        
+        # Apply sharpening
+        if sharpness > 0:
+            result = self.apply_sharpening(result, strength=sharpness)
+        
+        # Convert to monochrome (pure black & white) if requested
+        if convert_to_monochrome:
+            result = self.convert_to_monochrome(result, threshold=monochrome_threshold)
+        
+        # Apply adaptive threshold last if requested (alternative to monochrome)
+        elif apply_adaptive_threshold:
             # Convert to grayscale
             gray = cv2.cvtColor(result, cv2.COLOR_BGR2GRAY)
             
@@ -228,7 +431,15 @@ class ImageProcessor:
                      target_height: int = 3508,
                      apply_adaptive_threshold: bool = False,
                      enhance_contrast: bool = True,
-                     auto_rotate: bool = True) -> Tuple[bool, Optional[np.ndarray], Optional[np.ndarray]]:
+                     contrast_method: str = "clahe",
+                     auto_rotate: bool = True,
+                     denoise_strength: int = 5,
+                     contrast_clip_limit: float = 2.0,
+                     white_balance: bool = True,
+                     brightness_adjustment: int = 0,
+                     sharpness: int = 0,
+                     convert_to_monochrome: bool = False,
+                     monochrome_threshold: int = 200) -> Tuple[bool, Optional[np.ndarray], Optional[np.ndarray]]:
         """
         Complete processing pipeline: detect edges, correct perspective, and enhance.
         
@@ -238,7 +449,15 @@ class ImageProcessor:
             target_height: Target height for output
             apply_adaptive_threshold: Whether to apply adaptive thresholding
             enhance_contrast: Whether to enhance contrast
+            contrast_method: Method for contrast ("clahe", "simple", "histogram")
             auto_rotate: Whether to automatically rotate landscape pages to portrait
+            denoise_strength: Strength of denoising (0-20)
+            contrast_clip_limit: CLAHE clip limit for contrast (1.0-4.0)
+            white_balance: Whether to apply white balance correction
+            brightness_adjustment: Brightness adjustment (-100 to +100)
+            sharpness: Sharpening strength (0-10)
+            convert_to_monochrome: Whether to convert to pure black & white
+            monochrome_threshold: Threshold for monochrome conversion (0-255)
             
         Returns:
             Tuple of (success, processed_image, detected_corners_visualization)
@@ -258,8 +477,20 @@ class ImageProcessor:
         # Apply perspective transformation with auto-rotation
         warped = self.apply_perspective_transform(image, corners, target_width, target_height, auto_rotate)
         
-        # Enhance the image
-        enhanced = self.enhance_image(warped, apply_adaptive_threshold, enhance_contrast)
+        # Enhance the image with all processing options
+        enhanced = self.enhance_image(
+            warped, 
+            apply_adaptive_threshold=apply_adaptive_threshold,
+            enhance_contrast=enhance_contrast,
+            contrast_method=contrast_method,
+            denoise_strength=denoise_strength,
+            contrast_clip_limit=contrast_clip_limit,
+            white_balance=white_balance,
+            brightness_adjustment=brightness_adjustment,
+            sharpness=sharpness,
+            convert_to_monochrome=convert_to_monochrome,
+            monochrome_threshold=monochrome_threshold
+        )
         
         return True, enhanced, vis_image
     

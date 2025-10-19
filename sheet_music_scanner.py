@@ -94,6 +94,15 @@ class SheetMusicScannerApp:
                 return json.load(f)
         return self.get_default_config()
     
+    def save_config(self):
+        """Save current configuration to config.json."""
+        config_path = "config.json"
+        try:
+            with open(config_path, 'w') as f:
+                json.dump(self.config, f, indent=4)
+        except Exception as e:
+            messagebox.showerror("Error", f"Could not save configuration: {str(e)}")
+    
     def get_default_config(self):
         """Return default configuration."""
         return {
@@ -148,6 +157,9 @@ class SheetMusicScannerApp:
         
         ttk.Button(control_frame, text="Clear All", 
                   command=self.clear_all_pages).pack(side=tk.LEFT, padx=2)
+        
+        ttk.Button(control_frame, text="Image Settings", 
+                  command=self.show_image_settings).pack(side=tk.LEFT, padx=2)
         
         # Status label
         self.status_label = ttk.Label(left_panel, text="Ready", relief=tk.SUNKEN)
@@ -272,7 +284,15 @@ class SheetMusicScannerApp:
             target_width=img_config.get("target_width", 2480),
             target_height=img_config.get("target_height", 3508),
             apply_adaptive_threshold=img_config.get("apply_adaptive_threshold", False),
-            enhance_contrast=img_config.get("enhance_contrast", True)
+            enhance_contrast=img_config.get("enhance_contrast", True),
+            contrast_method=img_config.get("contrast_method", "clahe"),
+            denoise_strength=img_config.get("denoise_strength", 5),
+            contrast_clip_limit=img_config.get("contrast_clip_limit", 2.0),
+            white_balance=img_config.get("white_balance_auto", True),
+            brightness_adjustment=img_config.get("brightness_adjustment", 0),
+            sharpness=img_config.get("sharpness", 0),
+            convert_to_monochrome=img_config.get("convert_to_monochrome", False),
+            monochrome_threshold=img_config.get("monochrome_threshold", 200)
         )
         
         if success and processed is not None:
@@ -372,6 +392,185 @@ class SheetMusicScannerApp:
             self.page_manager.clear_all()
             self.update_page_list()
             self.status_label.config(text="All pages cleared")
+    
+    def show_image_settings(self):
+        """Show dialog to adjust image processing settings."""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Image Processing Settings")
+        dialog.geometry("550x700")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        # Get current settings
+        img_config = self.config.get("image_processing", {})
+        
+        # Create variables for all settings
+        denoise_var = tk.IntVar(value=img_config.get("denoise_strength", 5))
+        contrast_var = tk.DoubleVar(value=img_config.get("contrast_clip_limit", 2.0))
+        contrast_method_var = tk.StringVar(value=img_config.get("contrast_method", "clahe"))
+        white_balance_var = tk.BooleanVar(value=img_config.get("white_balance_auto", True))
+        brightness_var = tk.IntVar(value=img_config.get("brightness_adjustment", 0))
+        sharpness_var = tk.IntVar(value=img_config.get("sharpness", 0))
+        enhance_contrast_var = tk.BooleanVar(value=img_config.get("enhance_contrast", True))
+        monochrome_var = tk.BooleanVar(value=img_config.get("convert_to_monochrome", False))
+        monochrome_threshold_var = tk.IntVar(value=img_config.get("monochrome_threshold", 200))
+        
+        # Main frame with padding
+        main_frame = ttk.Frame(dialog, padding="10")
+        main_frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Title
+        ttk.Label(main_frame, text="Adjust Image Processing Settings", 
+                 font=("Arial", 12, "bold")).pack(pady=(0, 10))
+        
+        # Settings frame
+        settings_frame = ttk.Frame(main_frame)
+        settings_frame.pack(fill=tk.BOTH, expand=True)
+        
+        row = 0
+        
+        # Denoise strength
+        ttk.Label(settings_frame, text="Denoise Strength (0-20):").grid(row=row, column=0, sticky=tk.W, pady=5)
+        denoise_scale = ttk.Scale(settings_frame, from_=0, to=20, variable=denoise_var, orient=tk.HORIZONTAL)
+        denoise_scale.grid(row=row, column=1, sticky=tk.EW, pady=5, padx=5)
+        denoise_label = ttk.Label(settings_frame, text=str(denoise_var.get()))
+        denoise_label.grid(row=row, column=2, sticky=tk.W, pady=5)
+        denoise_var.trace_add("write", lambda *args: denoise_label.config(text=str(int(denoise_var.get()))))
+        row += 1
+        
+        # Contrast enhancement
+        contrast_check = ttk.Checkbutton(settings_frame, text="Enable Contrast Enhancement", 
+                                         variable=enhance_contrast_var)
+        contrast_check.grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=5)
+        row += 1
+        
+        # Contrast method
+        ttk.Label(settings_frame, text="Contrast Method:").grid(row=row, column=0, sticky=tk.W, pady=5)
+        contrast_method_combo = ttk.Combobox(settings_frame, textvariable=contrast_method_var, 
+                                             values=["simple", "clahe", "histogram"], state="readonly", width=15)
+        contrast_method_combo.grid(row=row, column=1, sticky=tk.W, pady=5, padx=5)
+        ttk.Label(settings_frame, text="", width=5).grid(row=row, column=2)  # Spacer
+        row += 1
+        
+        # Contrast clip limit
+        ttk.Label(settings_frame, text="Contrast Clip Limit (1.0-4.0):").grid(row=row, column=0, sticky=tk.W, pady=5)
+        contrast_scale = ttk.Scale(settings_frame, from_=1.0, to=4.0, variable=contrast_var, orient=tk.HORIZONTAL)
+        contrast_scale.grid(row=row, column=1, sticky=tk.EW, pady=5, padx=5)
+        contrast_label = ttk.Label(settings_frame, text=f"{contrast_var.get():.1f}")
+        contrast_label.grid(row=row, column=2, sticky=tk.W, pady=5)
+        contrast_var.trace_add("write", lambda *args: contrast_label.config(text=f"{contrast_var.get():.1f}"))
+        row += 1
+        
+        # White balance
+        white_balance_check = ttk.Checkbutton(settings_frame, text="Auto White Balance", 
+                                              variable=white_balance_var)
+        white_balance_check.grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=5)
+        row += 1
+        
+        # Brightness adjustment
+        ttk.Label(settings_frame, text="Brightness Adjustment (-100 to +100):").grid(row=row, column=0, sticky=tk.W, pady=5)
+        brightness_scale = ttk.Scale(settings_frame, from_=-100, to=100, variable=brightness_var, orient=tk.HORIZONTAL)
+        brightness_scale.grid(row=row, column=1, sticky=tk.EW, pady=5, padx=5)
+        brightness_label = ttk.Label(settings_frame, text=str(brightness_var.get()))
+        brightness_label.grid(row=row, column=2, sticky=tk.W, pady=5)
+        brightness_var.trace_add("write", lambda *args: brightness_label.config(text=str(int(brightness_var.get()))))
+        row += 1
+        
+        # Sharpness
+        ttk.Label(settings_frame, text="Sharpness (0-10):").grid(row=row, column=0, sticky=tk.W, pady=5)
+        sharpness_scale = ttk.Scale(settings_frame, from_=0, to=10, variable=sharpness_var, orient=tk.HORIZONTAL)
+        sharpness_scale.grid(row=row, column=1, sticky=tk.EW, pady=5, padx=5)
+        sharpness_label = ttk.Label(settings_frame, text=str(sharpness_var.get()))
+        sharpness_label.grid(row=row, column=2, sticky=tk.W, pady=5)
+        sharpness_var.trace_add("write", lambda *args: sharpness_label.config(text=str(int(sharpness_var.get()))))
+        row += 1
+        
+        # Separator
+        ttk.Separator(settings_frame, orient='horizontal').grid(row=row, column=0, columnspan=3, sticky=tk.EW, pady=10)
+        row += 1
+        
+        # Monochrome conversion
+        monochrome_check = ttk.Checkbutton(settings_frame, text="Convert to Monochrome (Pure B&W)", 
+                                           variable=monochrome_var)
+        monochrome_check.grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=5)
+        row += 1
+        
+        # Monochrome threshold
+        ttk.Label(settings_frame, text="Monochrome Threshold (0-255):").grid(row=row, column=0, sticky=tk.W, pady=5)
+        threshold_scale = ttk.Scale(settings_frame, from_=0, to=255, variable=monochrome_threshold_var, orient=tk.HORIZONTAL)
+        threshold_scale.grid(row=row, column=1, sticky=tk.EW, pady=5, padx=5)
+        threshold_label = ttk.Label(settings_frame, text=str(monochrome_threshold_var.get()))
+        threshold_label.grid(row=row, column=2, sticky=tk.W, pady=5)
+        monochrome_threshold_var.trace_add("write", lambda *args: threshold_label.config(text=str(int(monochrome_threshold_var.get()))))
+        row += 1
+        
+        # Configure column weights
+        settings_frame.columnconfigure(1, weight=1)
+        
+        # Help text
+        help_frame = ttk.LabelFrame(main_frame, text="Tips", padding="5")
+        help_frame.pack(fill=tk.X, pady=10)
+        
+        help_text = (
+            "• Denoise: Reduces image noise (higher = more smoothing)\n"
+            "• Contrast Methods:\n"
+            "  - Simple: Global linear scaling (best for uniform lighting)\n"
+            "  - CLAHE: Adaptive local contrast (best for varied lighting)\n"
+            "  - Histogram: Global histogram equalization (strongest effect)\n"
+            "• White Balance: Corrects color temperature for neutral colors\n"
+            "• Brightness: Makes image lighter (positive) or darker (negative)\n"
+            "• Sharpness: Enhances edges and details\n"
+            "• Monochrome: Converts to pure black & white (ideal for sheet music)\n"
+            "  - Lower threshold = more black, Higher threshold = more white"
+        )
+        ttk.Label(help_frame, text=help_text, justify=tk.LEFT).pack()
+        
+        # Buttons
+        button_frame = ttk.Frame(main_frame)
+        button_frame.pack(fill=tk.X, pady=10)
+        
+        def apply_settings():
+            """Apply the settings and save to config."""
+            if "image_processing" not in self.config:
+                self.config["image_processing"] = {}
+            
+            self.config["image_processing"]["denoise_strength"] = int(denoise_var.get())
+            self.config["image_processing"]["contrast_clip_limit"] = float(contrast_var.get())
+            self.config["image_processing"]["white_balance_auto"] = white_balance_var.get()
+            self.config["image_processing"]["brightness_adjustment"] = int(brightness_var.get())
+            self.config["image_processing"]["sharpness"] = int(sharpness_var.get())
+            self.config["image_processing"]["enhance_contrast"] = enhance_contrast_var.get()
+            self.config["image_processing"]["contrast_method"] = contrast_method_var.get()
+            self.config["image_processing"]["convert_to_monochrome"] = monochrome_var.get()
+            self.config["image_processing"]["monochrome_threshold"] = int(monochrome_threshold_var.get())
+            
+            # Save config
+            self.save_config()
+            
+            messagebox.showinfo("Success", "Image processing settings updated!")
+            dialog.destroy()
+        
+        def reset_defaults():
+            """Reset to default values."""
+            denoise_var.set(5)
+            contrast_var.set(2.0)
+            white_balance_var.set(True)
+            brightness_var.set(0)
+            sharpness_var.set(0)
+            enhance_contrast_var.set(True)
+            contrast_method_var.set("clahe")
+            monochrome_var.set(False)
+            monochrome_threshold_var.set(200)
+        
+        ttk.Button(button_frame, text="Apply", command=apply_settings).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="Reset Defaults", command=reset_defaults).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="Cancel", command=dialog.destroy).pack(side=tk.LEFT, padx=5)
+        
+        # Center the dialog
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() // 2) - (dialog.winfo_width() // 2)
+        y = (dialog.winfo_screenheight() // 2) - (dialog.winfo_height() // 2)
+        dialog.geometry(f"+{x}+{y}")
     
     def save_pdf(self):
         """Save all pages as a PDF."""

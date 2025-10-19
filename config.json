@@ -1,28 +1,36 @@
 {
-  "camera_index": 0,
-  "camera_resolution": {
-    "width": 2592,
-    "height": 1944
-  },
-  "edge_detection": {
-    "canny_threshold1": 50,
-    "canny_threshold2": 150,
-    "min_contour_area": 50000,
-    "epsilon_factor": 0.02
-  },
-  "image_processing": {
-    "target_width": 2480,
-    "target_height": 3508,
-    "apply_adaptive_threshold": false,
-    "enhance_contrast": true
-  },
-  "output": {
-    "default_output_dir": "scanned_sheets",
-    "image_format": "jpg",
-    "pdf_quality": 95,
-    "pdf_compression": true
-  },
-  "ocr": {
-    "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
-  }
+    "camera_index": 0,
+    "camera_resolution": {
+        "width": 2592,
+        "height": 1944
+    },
+    "edge_detection": {
+        "canny_threshold1": 50,
+        "canny_threshold2": 150,
+        "min_contour_area": 50000,
+        "epsilon_factor": 0.02
+    },
+    "image_processing": {
+        "target_width": 2480,
+        "target_height": 3508,
+        "apply_adaptive_threshold": false,
+        "enhance_contrast": false,
+        "contrast_method": "histogram",
+        "denoise_strength": 4,
+        "contrast_clip_limit": 1.0,
+        "white_balance_auto": true,
+        "brightness_adjustment": 0,
+        "sharpness": 2,
+        "convert_to_monochrome": false,
+        "monochrome_threshold": 141
+    },
+    "output": {
+        "default_output_dir": "scanned_sheets",
+        "image_format": "jpg",
+        "pdf_quality": 95,
+        "pdf_compression": true
+    },
+    "ocr": {
+        "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
+    }
 }

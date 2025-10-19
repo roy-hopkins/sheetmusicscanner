@@ -7,6 +7,9 @@ A Python application for bulk scanning sheet music using a webcam. The applicati
 - **Real-time Edge Detection**: Automatically detects the edges of sheet music pages using computer vision
 - **Perspective Correction**: Corrects skew and perspective distortion for perfectly aligned scans
 - **Auto-Rotation**: Automatically rotates landscape pages to portrait orientation
+- **Advanced Image Processing**: Denoise, contrast enhancement, white balance, brightness adjustment, and sharpening
+- **Monochrome Conversion**: Convert to pure black & white for 90%+ smaller file sizes (perfect for sheet music)
+- **Adjustable Settings**: Fine-tune image processing parameters with an intuitive dialog
 - **Live Preview**: See detected edges in real-time before capturing
 - **Page Management**: Review, delete, and reorder captured pages
 - **PDF Generation**: Combine all scanned pages into a single high-quality PDF document
@@ -137,10 +140,60 @@ The application can be customized by editing `config.json`:
     "target_width": 2480,         // Output width (A4 at 300 DPI)
     "target_height": 3508,        // Output height (A4 at 300 DPI)
     "apply_adaptive_threshold": false,  // B&W conversion
-    "enhance_contrast": true      // Enhance image contrast
+    "enhance_contrast": true,     // Enhance image contrast
+    "denoise_strength": 5,        // Noise reduction (0-20, 0=off)
+    "contrast_clip_limit": 2.0,   // CLAHE contrast limit (1.0-4.0)
+    "white_balance_auto": true,   // Auto white balance correction
+    "brightness_adjustment": 0,   // Brightness (-100 to +100)
+    "sharpness": 0                // Sharpening strength (0-10)
   }
 }
 ```
+
+#### Adjusting Image Processing Settings
+
+You can adjust these settings using the **Image Settings** button in the main window:
+
+- **Denoise Strength (0-20)**: Reduces image noise and grain
+  - 0 = No denoising
+  - 5 = Light denoising (recommended for most scans)
+  - 10-15 = Medium denoising (for noisy cameras)
+  - 20 = Strong denoising (may blur fine details)
+
+- **Contrast Enhancement**: Enhances differences between light and dark areas
+  - Uses CLAHE (Contrast Limited Adaptive Histogram Equalization)
+  - Clip Limit controls the strength (1.0-4.0)
+
+- **Auto White Balance**: Corrects color temperature
+  - Removes color casts from lighting
+  - Makes white paper appear neutral white
+
+- **Brightness Adjustment (-100 to +100)**: Overall image brightness
+  - Negative values darken the image
+  - Positive values brighten the image
+  - Use for under/over-exposed scans
+
+- **Sharpness (0-10)**: Enhances edges and fine details
+  - 0 = No sharpening
+  - 3-5 = Light sharpening (recommended)
+  - 10 = Maximum sharpening (may create artifacts)
+
+- **Monochrome Conversion**: Convert to pure black & white
+  - Perfect for sheet music (naturally monochrome content)
+  - 90%+ file size reduction
+  - Cleaner appearance with no paper texture or color variations
+  - Threshold (0-255): Controls the B&W cutoff point
+    - Lower values (150-180): More black (darker appearance)
+    - Default (200): Balanced for most sheet music
+    - Higher values (220-240): More white (lighter appearance)
+
+**Tips**:
+- **For sheet music**: Enable monochrome conversion for best results
+- Start with default settings and adjust only if needed
+- Too much denoising can blur text
+- Too much sharpening can create halos around edges
+- Adjust brightness if your lighting is too dim or too bright
+- Monochrome mode skips white balance (not needed for B&W)
 
 ### Output Settings
 ```json
@@ -171,8 +224,14 @@ The application can be customized by editing `config.json`:
 ### Poor Scan Quality
 - Increase camera resolution in config
 - Adjust `target_width` and `target_height` for higher output resolution
-- Enable `enhance_contrast` for better readability
+- Use the **Image Settings** button to adjust:
+  - Denoise strength for noisy images
+  - Contrast enhancement for better readability
+  - White balance to correct color casts
+  - Brightness for under/over-exposed scans
+  - Sharpness to enhance text clarity
 - Increase `pdf_quality` for better PDF output (at cost of file size)
+- Ensure good, even lighting without shadows or glare
 
 ### Performance Issues
 - Lower the camera resolution
