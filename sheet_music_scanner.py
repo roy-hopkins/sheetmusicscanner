@@ -15,6 +15,7 @@ from image_processor import ImageProcessor
 from page_manager import PageManager
 from pdf_generator import PDFGenerator
 from text_extractor import TextExtractor, TESSERACT_AVAILABLE
+from llm_metadata_extractor import LLMMetadataExtractor
 
 
 class SheetMusicScannerApp:
@@ -67,6 +68,21 @@ class SheetMusicScannerApp:
         except Exception as e:
             print(f"OCR initialization warning: {e}")
             self.text_extractor = None
+        
+        # Initialize LLM metadata extractor
+        self.llm_extractor = LLMMetadataExtractor()
+        
+        # Track current metadata from LLM extraction
+        self.current_metadata = {
+            "title": "",
+            "composer": "",
+            "arranger": "",
+            "instrument": "",
+            "style": ""
+        }
+        
+        # Track metadata for catalog
+        self.catalog_metadata = []
         
         # State variables
         self.is_scanning = False
@@ -209,6 +225,55 @@ class SheetMusicScannerApp:
         # Separator
         ttk.Separator(page_btn_frame, orient='horizontal').pack(fill=tk.X, pady=5)
         
+        # Metadata section
+        metadata_label = ttk.Label(page_btn_frame, text="📋 Sheet Music Metadata", 
+                                   font=("Arial", 10, "bold"))
+        metadata_label.pack(fill=tk.X, pady=(10, 5))
+        
+        # Create metadata entry fields
+        metadata_frame = ttk.Frame(page_btn_frame)
+        metadata_frame.pack(fill=tk.X, pady=5)
+        
+        # Title
+        ttk.Label(metadata_frame, text="Title:", font=("Arial", 8)).grid(row=0, column=0, sticky=tk.W, pady=2)
+        self.title_var = tk.StringVar(value="")
+        self.title_entry = ttk.Entry(metadata_frame, textvariable=self.title_var, width=25)
+        self.title_entry.grid(row=0, column=1, sticky=tk.EW, pady=2, padx=(5, 0))
+        
+        # Composer
+        ttk.Label(metadata_frame, text="Composer:", font=("Arial", 8)).grid(row=1, column=0, sticky=tk.W, pady=2)
+        self.composer_var = tk.StringVar(value="")
+        self.composer_entry = ttk.Entry(metadata_frame, textvariable=self.composer_var, width=25)
+        self.composer_entry.grid(row=1, column=1, sticky=tk.EW, pady=2, padx=(5, 0))
+        
+        # Arranger
+        ttk.Label(metadata_frame, text="Arranger:", font=("Arial", 8)).grid(row=2, column=0, sticky=tk.W, pady=2)
+        self.arranger_var = tk.StringVar(value="")
+        self.arranger_entry = ttk.Entry(metadata_frame, textvariable=self.arranger_var, width=25)
+        self.arranger_entry.grid(row=2, column=1, sticky=tk.EW, pady=2, padx=(5, 0))
+        
+        # Instrument
+        ttk.Label(metadata_frame, text="Instrument:", font=("Arial", 8)).grid(row=3, column=0, sticky=tk.W, pady=2)
+        self.instrument_var = tk.StringVar(value="")
+        self.instrument_entry = ttk.Entry(metadata_frame, textvariable=self.instrument_var, width=25)
+        self.instrument_entry.grid(row=3, column=1, sticky=tk.EW, pady=2, padx=(5, 0))
+        
+        # Style
+        ttk.Label(metadata_frame, text="Style:", font=("Arial", 8)).grid(row=4, column=0, sticky=tk.W, pady=2)
+        self.style_var = tk.StringVar(value="")
+        self.style_entry = ttk.Entry(metadata_frame, textvariable=self.style_var, width=25)
+        self.style_entry.grid(row=4, column=1, sticky=tk.EW, pady=2, padx=(5, 0))
+        
+        metadata_frame.columnconfigure(1, weight=1)
+        
+        # Status indicator for metadata extraction
+        self.metadata_status_label = ttk.Label(page_btn_frame, text="", 
+                                               font=("Arial", 7), foreground="gray")
+        self.metadata_status_label.pack(fill=tk.X, pady=2)
+        
+        # Separator
+        ttk.Separator(page_btn_frame, orient='horizontal').pack(fill=tk.X, pady=5)
+        
         # OCR button
         if self.text_extractor:
             ttk.Button(page_btn_frame, text="Extract Text from First Page", 
@@ -307,6 +372,10 @@ class SheetMusicScannerApp:
             # Update UI
             self.update_page_list()
             self.status_label.config(text=f"Page captured! Total: {self.page_manager.get_page_count()}")
+            
+            # If this is the first page, automatically extract metadata
+            if self.page_manager.get_page_count() == 1:
+                self.root.after(100, self.auto_extract_metadata)
         else:
             messagebox.showerror("Error", "Could not detect page edges. Please adjust positioning.")
             self.status_label.config(text="Failed to capture page")
@@ -772,16 +841,29 @@ class SheetMusicScannerApp:
         dialog.geometry(f"+{x}+{y}")
     
     def save_pdf(self):
-        """Save all pages as a PDF."""
+        """Save all pages as a PDF using metadata from UI fields."""
         if self.page_manager.get_page_count() == 0:
             messagebox.showwarning("Warning", "No pages to save")
             return
         
-        # Ask for filename
+        # Get metadata from UI fields (user may have edited them)
+        metadata = {
+            "title": self.title_var.get().strip() or "Unknown",
+            "composer": self.composer_var.get().strip() or "Unknown",
+            "arranger": self.arranger_var.get().strip() or "Unknown",
+            "instrument": self.instrument_var.get().strip() or "Unknown",
+            "style": self.style_var.get().strip() or "Unknown"
+        }
+        
+        # Generate filename from metadata
+        suggested_filename = self._generate_filename_from_metadata(metadata)
+        
+        # Ask for filename with suggestion
         filename = filedialog.asksaveasfilename(
             defaultextension=".pdf",
             filetypes=[("PDF files", "*.pdf"), ("All files", "*.*")],
-            title="Save PDF as"
+            title="Save PDF as",
+            initialfile=suggested_filename
         )
         
         if not filename:
@@ -802,8 +884,11 @@ class SheetMusicScannerApp:
                 quality=output_config.get("pdf_quality", 95)
             )
             
+            # Store metadata and update catalog
+            self._update_catalog(metadata)
+            
             self.status_label.config(text=f"PDF saved: {pdf_path}")
-            messagebox.showinfo("Success", f"PDF saved successfully!\n{pdf_path}")
+            messagebox.showinfo("Success", f"PDF saved successfully!\n{pdf_path}\n\nCatalog updated.")
             
         except Exception as e:
             messagebox.showerror("Error", f"Failed to create PDF: {str(e)}")
@@ -1059,6 +1144,160 @@ class SheetMusicScannerApp:
         except Exception as e:
             progress_window.destroy()
             messagebox.showerror("Error", f"Failed to extract text: {str(e)}")
+    
+    def auto_extract_metadata(self):
+        """
+        Automatically extract metadata from the first page using OCR + LLM.
+        Called automatically when the first page is captured.
+        """
+        if not self.text_extractor:
+            self.metadata_status_label.config(text="⚠️ OCR not available")
+            return
+        
+        try:
+            self.metadata_status_label.config(text="🤖 Extracting metadata...")
+            self.status_label.config(text="Extracting metadata with AI...")
+            self.root.update()
+            
+            # Get first page
+            first_page = self.page_manager.get_page(0)
+            if first_page is None:
+                self.metadata_status_label.config(text="⚠️ Could not load page")
+                return
+            
+            print(f"DEBUG: First page shape: {first_page.shape}")
+            
+            # Extract text using the same method as "Extract text from first page" feature
+            # This uses intelligent metadata region detection (above first staff line)
+            # with light preprocessing for optimal OCR results
+            ocr_text = self.text_extractor.extract_text(
+                first_page,
+                preprocess='light',      # Light preprocessing for clean scans
+                metadata_only=True       # Extract metadata region only (above first staff)
+            )
+            
+            print(f"DEBUG: Extracted OCR text ({len(ocr_text)} chars):")
+            if len(ocr_text) > 500:
+                print(f"{ocr_text[:500]}...")  # First 500 chars
+            else:
+                print(ocr_text)  # Print all if short
+            
+            # Use LLM to extract structured metadata
+            metadata = self.llm_extractor.extract_metadata(ocr_text)
+            
+            # Update UI fields with extracted metadata
+            self.title_var.set(metadata.get('title', ''))
+            self.composer_var.set(metadata.get('composer', ''))
+            self.arranger_var.set(metadata.get('arranger', ''))
+            self.instrument_var.set(metadata.get('instrument', ''))
+            self.style_var.set(metadata.get('style', ''))
+            
+            # Update status
+            confidence = metadata.get('confidence', 'low')
+            confidence_emoji = {"high": "✅", "medium": "⚠️", "low": "❓"}.get(confidence, "❓")
+            self.metadata_status_label.config(
+                text=f"{confidence_emoji} Confidence: {confidence.upper()}"
+            )
+            
+            # Print to console for transparency
+            print(f"\n🤖 AI Metadata Extraction:")
+            print(f"  Title: {metadata['title']}")
+            print(f"  Composer: {metadata['composer']}")
+            print(f"  Arranger: {metadata['arranger']}")
+            print(f"  Instrument: {metadata['instrument']}")
+            print(f"  Style: {metadata['style']}")
+            print(f"  Confidence: {metadata['confidence']}")
+            
+            self.status_label.config(text="Metadata extracted - review and edit if needed")
+            
+        except Exception as e:
+            print(f"Metadata extraction failed: {e}")
+            self.metadata_status_label.config(text="❌ Extraction failed")
+            self.status_label.config(text="Ready")
+    
+    def _generate_filename_from_metadata(self, metadata: dict) -> str:
+        """
+        Generate a clean filename from metadata.
+        
+        Args:
+            metadata: Metadata dictionary with title, instrument, etc.
+            
+        Returns:
+            Suggested filename in "Title - Instrument.pdf" format
+        """
+        title = metadata.get("title", "Unknown")
+        instrument = metadata.get("instrument", "")
+        
+        # Build filename
+        if title != "Unknown" and instrument and instrument != "Unknown":
+            filename = f"{title} - {instrument}"
+        elif title != "Unknown":
+            filename = title
+        elif instrument and instrument != "Unknown":
+            filename = f"Untitled - {instrument}"
+        else:
+            filename = "sheet_music"
+        
+        # Clean filename: remove invalid characters
+        invalid_chars = '<>:"/\\|?*'
+        for char in invalid_chars:
+            filename = filename.replace(char, "")
+        
+        # Limit length
+        max_length = 200
+        if len(filename) > max_length:
+            filename = filename[:max_length].strip()
+        
+        # Add extension
+        return f"{filename}.pdf"
+    
+    def _update_catalog(self, metadata: dict):
+        """
+        Update the catalog file with new metadata.
+        Creates both markdown and CSV catalog files.
+        
+        Args:
+            metadata: Metadata dictionary from LLM extraction
+        """
+        try:
+            output_config = self.config.get("output", {})
+            output_dir = output_config.get("default_output_dir", "scanned_sheets")
+            
+            # Ensure output directory exists
+            os.makedirs(output_dir, exist_ok=True)
+            
+            # Markdown catalog
+            md_catalog_path = os.path.join(output_dir, "catalog.md")
+            
+            # Check if catalog exists
+            if os.path.exists(md_catalog_path):
+                # Append to existing catalog
+                with open(md_catalog_path, 'a', encoding='utf-8') as f:
+                    f.write("\n" + self.llm_extractor.format_catalog_entry_markdown(metadata))
+            else:
+                # Create new catalog with header
+                with open(md_catalog_path, 'w', encoding='utf-8') as f:
+                    f.write("# Sheet Music Catalog\n\n")
+                    f.write(self.llm_extractor.get_catalog_header_markdown() + "\n")
+                    f.write(self.llm_extractor.format_catalog_entry_markdown(metadata) + "\n")
+            
+            # CSV catalog
+            csv_catalog_path = os.path.join(output_dir, "catalog.csv")
+            
+            if os.path.exists(csv_catalog_path):
+                # Append to existing CSV
+                with open(csv_catalog_path, 'a', encoding='utf-8') as f:
+                    f.write("\n" + self.llm_extractor.format_catalog_entry_csv(metadata))
+            else:
+                # Create new CSV with header
+                with open(csv_catalog_path, 'w', encoding='utf-8') as f:
+                    f.write(self.llm_extractor.get_catalog_header_csv() + "\n")
+                    f.write(self.llm_extractor.format_catalog_entry_csv(metadata) + "\n")
+            
+            print(f"✅ Catalog updated: {md_catalog_path}")
+            
+        except Exception as e:
+            print(f"Warning: Failed to update catalog: {e}")
     
     def on_closing(self):
         """Handle application closing."""

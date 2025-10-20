@@ -14,6 +14,10 @@ A Python application for bulk scanning sheet music using a webcam. The applicati
 - **Page Management**: Review, delete, and reorder captured pages
 - **PDF Generation**: Combine all scanned pages into a single high-quality PDF document
 - **Text Extraction (OCR)**: Extract text using Tesseract, EasyOCR, or Azure AI Vision - choose the best engine for your needs
+- **🤖 AI-Powered Automatic Metadata Extraction**: When you scan the first page, AI automatically extracts title, composer, arranger, instrument, and style
+- **📝 Interactive Metadata Editing**: Review and edit AI-extracted metadata directly in the UI before saving
+- **📁 Smart Filename Suggestions**: Automatically suggests filenames in "Title - Instrument" format based on metadata
+- **📚 Automatic Catalog Generation**: Maintains a searchable catalog (Markdown + CSV) of your entire sheet music library
 - **High Resolution**: Automatically detects and uses maximum camera resolution
 - **Customizable Settings**: Adjust camera settings, edge detection parameters, and output quality
 - **User-Friendly GUI**: Easy-to-use graphical interface built with Tkinter
@@ -129,6 +133,86 @@ The application supports **three OCR engines** for extracting text from sheet mu
 📖 **For detailed OCR information, see**:
 - [OCR Engines Documentation](docs/ocr_engines.md)
 - [OCR Installation Guide](docs/ocr_installation.md)
+
+### 🤖 AI-Powered Automatic Metadata Extraction
+
+The application features **intelligent, automatic metadata extraction** that happens as soon as you scan the first page, with an interactive UI for reviewing and editing.
+
+**✨ How It Works:**
+1. **Scan first page** → AI automatically extracts metadata (2-3 seconds)
+2. **Review in UI** → Five editable fields show extracted information:
+   - **Title**: Song/piece name
+   - **Composer**: Original composer
+   - **Arranger**: Who arranged it
+   - **Instrument**: What instrument this part is for
+   - **Style**: Musical style (Swing, Cha Cha, Ballad, Tango, etc.)
+3. **Edit if needed** → All fields are editable in the UI
+4. **Scan remaining pages** → Metadata stays populated
+5. **Save PDF** → Filename suggested, catalog auto-updated
+
+**🎯 Workflow Example:**
+```
+1. Scan Page 1 → 🤖 AI analyzes automatically
+2. UI shows:
+   Title:      Skyliner
+   Composer:   Charlie Barnet
+   Arranger:   Billy Moore Jnr
+   Instrument: Piano Conductor
+   Style:      Swing
+   ✅ Confidence: HIGH
+
+3. Review/edit if needed (usually perfect!)
+4. Scan remaining pages
+5. Save → Catalog updated automatically
+```
+
+**🔧 Quick Setup (OpenAI - Recommended):**
+1. Get API key from https://platform.openai.com/api-keys
+2. Set environment variable (Windows PowerShell):
+   ```powershell
+   [System.Environment]::SetEnvironmentVariable('OPENAI_API_KEY', 'your-key-here', 'User')
+   ```
+3. Restart PowerShell/Terminal
+4. Scan your first sheet - metadata extracts automatically!
+
+**💰 Cost**: About **$0.0001 per sheet** (scanning 1000 sheets costs ~$0.10)
+
+**📚 Catalog Files** (in your output directory):
+
+`catalog.md` (Markdown table):
+```markdown
+| Title | Composer | Arranger | Instrument | Style |
+|-------|----------|----------|------------|-------|
+| Skyliner | Charlie Barnet | Billy Moore Jnr | Piano Conductor | Swing |
+| In the Mood | Joe Garland | Jerry Gray | 1st Alto Saxophone | Swing |
+```
+
+`catalog.csv` (Import into Excel/Sheets):
+```csv
+Title,Composer,Arranger,Instrument,Style
+Skyliner,Charlie Barnet,Billy Moore Jnr,Piano Conductor,Swing
+In the Mood,Joe Garland,Jerry Gray,1st Alto Saxophone,Swing
+```
+
+**🎯 Benefits:**
+- ✅ Automatic extraction on first page scan
+- ✅ Interactive UI for reviewing/editing metadata
+- ✅ Consistent, professional naming
+- ✅ Searchable catalog of entire library
+- ✅ Track composers, arrangers, styles, instruments
+- ✅ Sort/filter by any field in Excel
+
+**📖 For complete guides, see**: 
+- [Automatic Metadata Workflow](docs/automatic_metadata_workflow.md) - **Start here!**
+- [LLM Quick Start (5 minutes)](docs/llm_quick_start.md)
+- [Complete LLM Documentation](docs/llm_metadata_extraction.md)
+
+**Supported LLM Providers:**
+- OpenAI (GPT-4o-mini) - Recommended
+- Anthropic (Claude 3 Haiku)
+- Azure OpenAI (Your deployed model)
+
+**Note**: If no LLM is configured, falls back to basic heuristic extraction (lower accuracy).
 
 ### Setting Up Your Scanning Station
 

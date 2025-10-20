@@ -1,120 +1,232 @@
-# Image Processing Quick Reference
+# Quick Reference: Automatic Metadata Extraction
 
-## Settings at a Glance
+## 🚀 Quick Start (5 Minutes)
 
-| Setting | Range | Default | Purpose | When to Increase | When to Decrease |
-|---------|-------|---------|---------|-----------------|------------------|
-| **Denoise** | 0-20 | 5 | Remove grain/noise | Noisy/grainy images | Images too smooth |
-| **Contrast** | 1.0-4.0 | 2.0 | Enhance readability | Faded/low contrast | Over-processed look |
-| **White Balance** | On/Off | On | Correct color cast | Yellow/blue tint | Want original colors |
-| **Brightness** | -100 to +100 | 0 | Adjust exposure | Dark images | Overexposed images |
-| **Sharpness** | 0-10 | 0 | Enhance details | Blurry images | Visible artifacts |
-| **Monochrome** | On/Off | Off | Pure B&W conversion | Sheet music (always!) | Color preservation |
-| **Mono Threshold** | 0-255 | 200 | B&W cutoff point | More white/lighter | More black/darker |
+1. **Set up LLM API** (one-time):
+   ```powershell
+   [System.Environment]::SetEnvironmentVariable('OPENAI_API_KEY', 'your-key', 'User')
+   ```
+   Restart PowerShell, then run: `python sheet_music_scanner.py`
 
-## Common Presets
+2. **Scan first page** → Press **Space**
+3. **Wait 2-3 seconds** → Fields auto-populate! ✨
+4. **Review/edit** → Correct if needed
+5. **Scan remaining pages** → Press **Space** for each
+6. **Save** → Press **Ctrl+S**
 
-### Sheet Music (RECOMMENDED)
+**Done! Filename suggested, catalog updated automatically!**
+
+---
+
+## 📋 UI Metadata Fields (Right Panel)
+
 ```
-Denoise: 5-8
-Contrast: 2.0-2.5
-White Balance: Off
-Brightness: 0 to +10
-Sharpness: 3-5
-Monochrome: On ★
-Threshold: 200
-```
-**Benefits**: 90%+ smaller files, perfect clarity
-
-### Good Conditions (Default)
-```
-Denoise: 5
-Contrast: 2.0
-White Balance: On
-Brightness: 0
-Sharpness: 0
-Monochrome: Off
+📋 Sheet Music Metadata
+─────────────────────────
+Title:      [____________]  ← AI fills this
+Composer:   [____________]  ← AI fills this
+Arranger:   [____________]  ← AI fills this
+Instrument: [____________]  ← AI fills this
+Style:      [____________]  ← AI fills this
+─────────────────────────
+✅ Confidence: HIGH
 ```
 
-### Dim Lighting
-```
-Denoise: 8
-Contrast: 2.5
-White Balance: On
-Brightness: +20
-Sharpness: 3
+**All fields are editable!** Click to change any field.
+
+---
+
+## ⚡ What Happens Automatically
+
+### When You Scan Page 1:
+1. ✅ OCR extracts text from top of page
+2. ✅ LLM analyzes the text
+3. ✅ UI fields populate (2-3 seconds)
+4. ✅ Confidence indicator shows quality
+5. ✅ Status shows "Ready for review"
+
+### When You Press Ctrl+S:
+1. ✅ Reads metadata from UI fields
+2. ✅ Generates filename: **"Title - Instrument.pdf"**
+3. ✅ Creates PDF
+4. ✅ Updates `catalog.md` (Markdown table)
+5. ✅ Updates `catalog.csv` (Excel-compatible)
+
+---
+
+## 🎯 Confidence Levels
+
+| Icon | Level | Meaning | Action |
+|------|-------|---------|--------|
+| ✅ | **HIGH** | 3+ fields detected | Usually perfect! |
+| ⚠️ | **MEDIUM** | 2 fields detected | Check "Unknown" fields |
+| ❓ | **LOW** | ≤1 field detected | Manual entry needed |
+
+---
+
+## ⌨️ Keyboard Shortcuts
+
+| Key | Action |
+|-----|--------|
+| **Space** | Capture page (auto-extracts on first) |
+| **Ctrl+S** | Save PDF + update catalog |
+| **Delete** | Delete selected page |
+| **Escape** | Stop scanning |
+
+---
+
+## 📁 Output Files
+
+### Suggested Filename
+Format: **"Title - Instrument.pdf"**
+
+**Examples:**
+- `Skyliner - Piano Conductor.pdf`
+- `In the Mood - 1st Alto Saxophone.pdf`
+- `Oye Como Va - 2nd Trombone.pdf`
+
+### Catalog Files (in `scanned_sheets/`)
+
+**`catalog.md`** (Markdown):
+```markdown
+| Title | Composer | Arranger | Instrument | Style |
+|-------|----------|----------|------------|-------|
+| Skyliner | Charlie Barnet | Billy Moore Jnr | Piano Conductor | Swing |
 ```
 
-### Webcam Quality Issues
-```
-Denoise: 12
-Contrast: 2.5
-White Balance: On
-Brightness: 0
-Sharpness: 5
-Monochrome: Optional
+**`catalog.csv`** (Excel):
+```csv
+Title,Composer,Arranger,Instrument,Style
+Skyliner,Charlie Barnet,Billy Moore Jnr,Piano Conductor,Swing
 ```
 
-### Old/Faded Paper
-```
-Denoise: 5
-Contrast: 3.0
-White Balance: Off
-Brightness: +15
-Sharpness: 6
-Monochrome: On (recommended)
-Threshold: 200-220
-```
+---
 
-### Fluorescent Lighting
-```
-Denoise: 5
-Contrast: 2.0
-White Balance: Off
-Brightness: 0
-Sharpness: 2
-Monochrome: On (recommended)
-Threshold: 200
-```
+## 🔧 Common Edits
 
-## Quick Troubleshooting
+| AI Output | Your Edit | Why |
+|-----------|-----------|-----|
+| `in the mood` | `In the Mood` | Capitalization |
+| `1ST BB TRUMPET` | `1st Bb Trumpet` | Formatting |
+| `Unknown` | `Actual Name` | Missing info |
+| `Piano Conductor` | `Piano/Accordion` | Multiple instruments |
+
+---
+
+## ❓ Quick Troubleshooting
 
 | Problem | Solution |
 |---------|----------|
-| Grainy/noisy | Increase Denoise (8-12) |
-| Too smooth | Decrease Denoise (3-5) |
-| Blurry text | Increase Sharpness (4-6) OR enable Monochrome |
-| Too harsh | Decrease Contrast or Sharpness |
-| Yellow/blue tint | Enable White Balance OR use Monochrome |
-| Too dark | Increase Brightness (+20 to +40) |
-| Too bright | Decrease Brightness (-10 to -30) |
-| Low contrast | Increase Contrast (2.5-3.5) OR use Monochrome |
-| Halos around edges | Decrease Sharpness or Contrast |
-| Large file sizes | Enable Monochrome (90%+ reduction!) |
-| Gray/muddy appearance | Enable Monochrome, adjust threshold |
+| Fields empty | Check OCR installed, LLM API set up |
+| Wrong metadata | **Edit the fields** - they're editable! |
+| Low confidence (❓) | Manual review recommended |
+| "⚠️ OCR not available" | Install Tesseract/EasyOCR/Azure |
+| API error | Check API key, internet connection |
 
-## Keyboard Shortcuts
+---
 
-- **Space**: Capture page
-- **Ctrl+S**: Save PDF
-- **Esc**: Stop scanning
-- **Del**: Delete selected page
+## 💡 Pro Tips
 
-## Processing Order
+1. **First page matters** - Ensure title/composer visible
+2. **Use good lighting** - Better OCR = better extraction
+3. **Enable whitening** - Improves text recognition
+4. **Quick review** - Takes 5 seconds, ensures perfection
+5. **Fields persist** - Scan all pages before saving
 
-1. White Balance → 2. Denoise → 3. Brightness → 4. Contrast → 5. Sharpen → 6. Monochrome
+---
 
-## Tips
+## 📊 Typical Session (35 seconds for 4-page piece)
 
-✓ **For sheet music: Always enable Monochrome!** (90%+ smaller files)
-✓ Start with defaults, adjust gradually
-✓ Test with 1-2 pages before bulk scanning
-✓ Lower denoise for faster processing
-✓ Keep sharpness moderate (3-5) to avoid artifacts
-✓ White balance not needed when using monochrome
-✓ Adjust monochrome threshold if pages look too dark/light
-✓ Don't over-process - subtle adjustments often best
+```
+00:00 - Start app, click "Start Scanning"
+00:05 - Position page 1, press Space
+00:08 - 🤖 Metadata extracts (automatic)
+00:10 - Quick review (looks good!)
+00:15 - Scan page 2 (Space)
+00:20 - Scan page 3 (Space)
+00:25 - Scan page 4 (Space)
+00:30 - Press Ctrl+S
+00:32 - Accept filename, click Save
+00:35 - ✅ Done! PDF + catalog updated
+```
 
-## Access Settings
+---
 
-Main Window → **"Image Settings"** button → Adjust sliders → **"Apply"**
+## 🎵 Example Extractions
+
+### Jazz Big Band
+```
+OCR Text:
+"SKYLINER / By CHARLIE BARNET / 1st Bb TRUMPET"
+
+↓ AI Extracts ↓
+
+Title:      Skyliner
+Composer:   Charlie Barnet
+Instrument: 1st Bb Trumpet
+Style:      Swing
+✅ Confidence: HIGH
+```
+
+### Latin
+```
+OCR Text:
+"OYE COMO VA / Tito Puente / Arr. Carlos Santana / Trombone"
+
+↓ AI Extracts ↓
+
+Title:      Oye Como Va
+Composer:   Tito Puente
+Arranger:   Carlos Santana
+Instrument: Trombone
+Style:      Latin
+✅ Confidence: HIGH
+```
+
+### Classical
+```
+OCR Text:
+"Symphony No. 5 / Beethoven / Violin I / Allegro con brio"
+
+↓ AI Extracts ↓
+
+Title:      Symphony No. 5
+Composer:   Beethoven
+Instrument: Violin I
+Style:      Classical
+⚠️ Confidence: MEDIUM (arranger unknown)
+```
+
+---
+
+## 💰 Cost Reference
+
+| Sheets | OpenAI Cost | Anthropic Cost |
+|--------|-------------|----------------|
+| 1 sheet | $0.0001 | $0.0003 |
+| 10 sheets | $0.001 | $0.003 |
+| 100 sheets | $0.01 | $0.03 |
+| 1000 sheets | $0.10 | $0.30 |
+
+**Basically free!** Most users spend **< $1/year**.
+
+---
+
+## 📚 Full Documentation
+
+- **Workflow Guide**: `docs/automatic_metadata_workflow.md`
+- **5-Minute Setup**: `docs/llm_quick_start.md`
+- **Complete Reference**: `docs/llm_metadata_extraction.md`
+- **Implementation Details**: `docs/AUTOMATIC_WORKFLOW_IMPLEMENTATION.md`
+
+---
+
+## 🎉 Summary
+
+### Three Things to Remember:
+
+1. **Automatic** - Extraction happens on first page scan
+2. **Editable** - All fields can be corrected
+3. **Cataloged** - Markdown + CSV auto-updated
+
+**That's it! Happy scanning! 🎵📚**
