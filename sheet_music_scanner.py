@@ -1158,6 +1158,132 @@ class SheetMusicScannerApp:
             except Exception as e:
                 print(f"Warning: Could not save config: {e}")
     
+    def _handle_existing_file(self, filepath):
+        """Handle case where file already exists.
+        
+        Returns:
+            str: The final path to use (may be modified), or None if cancelled
+        """
+        if not os.path.exists(filepath):
+            return filepath
+        
+        # File exists - show dialog with options
+        dialog = tk.Toplevel(self.root)
+        dialog.title("File Already Exists")
+        dialog.geometry("450x180")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        
+        # Center the dialog
+        dialog.update_idletasks()
+        x = (dialog.winfo_screenwidth() // 2) - (dialog.winfo_width() // 2)
+        y = (dialog.winfo_screenheight() // 2) - (dialog.winfo_height() // 2)
+        dialog.geometry(f"+{x}+{y}")
+        
+        # Result variable
+        result = {"action": None, "path": None}
+        
+        # Message
+        filename = os.path.basename(filepath)
+        ttk.Label(dialog, text=f"File already exists:", 
+                 font=("Arial", 10, "bold")).pack(pady=(15, 5))
+        ttk.Label(dialog, text=filename, 
+                 font=("Arial", 9)).pack(pady=(0, 15))
+        ttk.Label(dialog, text="What would you like to do?").pack(pady=(0, 10))
+        
+        # Button frame
+        button_frame = ttk.Frame(dialog)
+        button_frame.pack(pady=10)
+        
+        def on_replace():
+            result["action"] = "replace"
+            result["path"] = filepath
+            dialog.destroy()
+        
+        def on_make_unique():
+            result["action"] = "unique"
+            # Generate unique filename
+            base_path = os.path.dirname(filepath)
+            filename_no_ext = os.path.splitext(os.path.basename(filepath))[0]
+            ext = os.path.splitext(filepath)[1]
+            
+            counter = 1
+            while True:
+                new_path = os.path.join(base_path, f"{filename_no_ext} ({counter}){ext}")
+                if not os.path.exists(new_path):
+                    result["path"] = new_path
+                    break
+                counter += 1
+            
+            dialog.destroy()
+        
+        def on_cancel():
+            result["action"] = "cancel"
+            result["path"] = None
+            dialog.destroy()
+        
+        ttk.Button(button_frame, text="Replace Existing File", 
+                  command=on_replace, width=20).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="Make Unique (add number)", 
+                  command=on_make_unique, width=22).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="Cancel", 
+                  command=on_cancel, width=12).pack(side=tk.LEFT, padx=5)
+        
+        # Wait for dialog to close
+        dialog.wait_window()
+        
+        return result["path"]
+    
+    def _show_timed_notification(self, title, message, duration=2000):
+        """Show a notification that automatically closes after a duration.
+        
+        Args:
+            title: Title of the notification
+            message: Message to display
+            duration: Duration in milliseconds before auto-close (default 2000ms = 2 seconds)
+        """
+        # Create notification window
+        notification = tk.Toplevel(self.root)
+        notification.title(title)
+        notification.geometry("400x150")
+        notification.transient(self.root)
+        notification.resizable(False, False)
+        
+        # Remove window decorations for a cleaner look (optional)
+        # notification.overrideredirect(True)
+        
+        # Center the notification
+        notification.update_idletasks()
+        x = (notification.winfo_screenwidth() // 2) - (notification.winfo_width() // 2)
+        y = (notification.winfo_screenheight() // 2) - (notification.winfo_height() // 2)
+        notification.geometry(f"+{x}+{y}")
+        
+        # Create content frame with some styling
+        frame = ttk.Frame(notification, padding=20)
+        frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Title label
+        title_label = ttk.Label(frame, text=title, 
+                               font=("Arial", 12, "bold"), 
+                               justify=tk.CENTER)
+        title_label.pack(pady=(10, 5))
+        
+        # Message label
+        message_label = ttk.Label(frame, text=message, 
+                                 font=("Arial", 10), 
+                                 justify=tk.CENTER)
+        message_label.pack(pady=(5, 10))
+        
+        # Auto-close after duration
+        notification.after(duration, notification.destroy)
+        
+        # Optional: Allow clicking anywhere to close immediately
+        notification.bind("<Button-1>", lambda e: notification.destroy())
+        frame.bind("<Button-1>", lambda e: notification.destroy())
+        title_label.bind("<Button-1>", lambda e: notification.destroy())
+        message_label.bind("<Button-1>", lambda e: notification.destroy())
+    
     def save_pdf(self):
         """Save all pages as a PDF using metadata from UI fields."""
         if self.page_manager.get_page_count() == 0:
@@ -1197,6 +1323,13 @@ class SheetMusicScannerApp:
         
         # Full path to PDF file
         full_path = os.path.join(output_folder, filename)
+        
+        # Handle existing file (ask user what to do)
+        full_path = self._handle_existing_file(full_path)
+        if full_path is None:
+            # User cancelled
+            self.status_label.config(text="Save cancelled")
+            return
         
         try:
             self.status_label.config(text="Generating PDF...")
@@ -1263,6 +1396,13 @@ class SheetMusicScannerApp:
         # Full path to PDF file
         full_path = os.path.join(output_folder, filename)
         
+        # Handle existing file (ask user what to do)
+        full_path = self._handle_existing_file(full_path)
+        if full_path is None:
+            # User cancelled
+            self.status_label.config(text="Save cancelled")
+            return
+        
         try:
             self.status_label.config(text="Generating PDF...")
             self.root.update()
@@ -1288,8 +1428,12 @@ class SheetMusicScannerApp:
             
             self.status_label.config(text=f"PDF saved and cleared: {pdf_path}")
             
-            # Show brief notification (no need to click OK)
-            # User can continue scanning immediately
+            # Show timed notification (auto-closes after 2 seconds)
+            self._show_timed_notification(
+                title="✅ Success",
+                message=f"PDF saved and cleared!\n\n{os.path.basename(pdf_path)}\n\nReady to scan next piece.",
+                duration=2000  # 2 seconds
+            )
             
         except Exception as e:
             messagebox.showerror("Error", f"Failed to create PDF: {str(e)}")
