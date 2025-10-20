@@ -89,6 +89,10 @@ class SheetMusicScannerApp:
         self.current_frame = None
         self.preview_mode = True
         
+        # Window resize handling - pause preview updates during resize
+        self._resize_pause_until = 0  # Timestamp when resize pause ends
+        self._last_window_size = (0, 0)
+        
         # Create UI
         self.create_ui()
         
@@ -98,8 +102,14 @@ class SheetMusicScannerApp:
         self.root.bind('<Control-s>', lambda e: self.save_pdf())
         self.root.bind('<Delete>', lambda e: self.delete_selected_page())
         
+        # Bind window resize event to pause preview updates
+        self.root.bind('<Configure>', self._on_window_resize)
+        
         # Protocol handler for window close
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+        
+        # Auto-start scanning after UI is fully settled (500ms delay to prevent flickering)
+        self.root.after(500, self.start_scanning)
     
     def load_config(self):
         """Load configuration from config.json."""
@@ -188,9 +198,7 @@ class SheetMusicScannerApp:
         control_frame = ttk.Frame(left_panel, padding=(5, 8, 5, 8))
         control_frame.pack(fill=tk.X, padx=5, pady=5)
         
-        self.scan_button = ttk.Button(control_frame, text="Start Scanning", 
-                                      command=self.toggle_scanning, padding=(5, 3))
-        self.scan_button.pack(side=tk.LEFT, padx=2)
+        # Removed "Start Scanning" button - scanning starts automatically
         
         ttk.Button(control_frame, text="Capture Page (Space)", 
                   command=self.capture_page, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
@@ -311,8 +319,30 @@ class SheetMusicScannerApp:
                                  foreground="gray", font=("Arial", 8))
             ocr_label.pack(fill=tk.X, pady=2)
     
+    def _on_window_resize(self, event):
+        """Handle window resize events by pausing preview updates."""
+        import time
+        # Only handle resize events for the main window
+        if event.widget == self.root:
+            current_size = (event.width, event.height)
+            # Only pause if size actually changed (not just move events)
+            if current_size != self._last_window_size:
+                self._last_window_size = current_size
+                # Only set pause if we're not already paused (prevents extending the pause)
+                if time.time() >= self._resize_pause_until:
+                    # Pause preview updates for 1 second from NOW
+                    self._resize_pause_until = time.time() + 1.0
+    
     def toggle_scanning(self):
-        """Start or stop scanning mode."""
+        """Stop scanning mode (called by Esc key)."""
+        if self.is_scanning:
+            # Stop scanning
+            self.is_scanning = False
+            self.camera.release()
+            self.status_label.config(text="Scanning stopped - close window to exit")
+    
+    def start_scanning(self):
+        """Start scanning mode automatically."""
         if not self.is_scanning:
             # Start scanning
             if not self.camera.start():
@@ -320,21 +350,24 @@ class SheetMusicScannerApp:
                 return
             
             self.is_scanning = True
-            self.scan_button.config(text="Stop Scanning (Esc)")
-            self.status_label.config(text="Scanning... Press Space to capture")
+            self.status_label.config(text="Ready - Press Space to capture")
             
             # Start preview using after() method instead of thread
             self.update_preview()
-        else:
-            # Stop scanning
-            self.is_scanning = False
-            self.camera.release()
-            self.scan_button.config(text="Start Scanning")
-            self.status_label.config(text="Scanning stopped")
     
     def update_preview(self):
         """Update camera preview in real-time."""
+        import time
         if not self.is_scanning:
+            return
+        
+        # Check if we're in a resize pause period
+        if time.time() < self._resize_pause_until:
+            # Clear the preview image to allow panes to resize
+            self.preview_label.configure(image='')
+            self.preview_label.imgtk = None
+            # Skip this frame, but schedule next update
+            self.root.after(33, self.update_preview)
             return
         
         ret, frame = self.camera.read_frame()
