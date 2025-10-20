@@ -99,7 +99,7 @@ class SheetMusicScannerApp:
         # Bind keyboard shortcuts
         self.root.bind('<space>', lambda e: self.capture_page())
         self.root.bind('<Escape>', lambda e: self.toggle_scanning())
-        self.root.bind('<Control-s>', lambda e: self.save_pdf())
+        self.root.bind('<Control-s>', lambda e: self.save_and_clear_pdf())
         self.root.bind('<Delete>', lambda e: self.delete_selected_page())
         
         # Bind window resize event to pause preview updates
@@ -205,7 +205,10 @@ class SheetMusicScannerApp:
         ttk.Button(control_frame, text="Capture Page (Space)", 
                   command=self.capture_page, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
-        ttk.Button(control_frame, text="Save PDF (Ctrl+S)", 
+        ttk.Button(control_frame, text="Save and Clear (Ctrl+S)", 
+                  command=self.save_and_clear_pdf, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
+        
+        ttk.Button(control_frame, text="Save PDF", 
                   command=self.save_pdf, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Clear All", 
@@ -1215,6 +1218,78 @@ class SheetMusicScannerApp:
             
             self.status_label.config(text=f"PDF saved: {pdf_path}")
             messagebox.showinfo("Success", f"PDF saved successfully!\n{pdf_path}\n\nCatalog updated.")
+            
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to create PDF: {str(e)}")
+            self.status_label.config(text="PDF generation failed")
+    
+    def save_and_clear_pdf(self):
+        """Save all pages as a PDF (without confirmation) and clear all pages."""
+        if self.page_manager.get_page_count() == 0:
+            messagebox.showwarning("Warning", "No pages to save")
+            return
+        
+        # Get metadata from UI fields (user may have edited them)
+        metadata = {
+            "title": self.title_var.get().strip() or "Unknown",
+            "composer": self.composer_var.get().strip() or "Unknown",
+            "arranger": self.arranger_var.get().strip() or "Unknown",
+            "instrument": self.instrument_var.get().strip() or "Unknown",
+            "style": self.style_var.get().strip() or "Unknown"
+        }
+        
+        # Generate filename from metadata (Title - Instrument.pdf)
+        filename = self._generate_filename_from_metadata(metadata)
+        
+        # Get base folder and create subfolder based on title
+        base_folder = self.base_folder_var.get()
+        
+        # Sanitize title for folder name (remove invalid characters)
+        title_folder = metadata["title"]
+        invalid_chars = '<>:"/\\|?*'
+        for char in invalid_chars:
+            title_folder = title_folder.replace(char, '_')
+        
+        # Create the full path: base_folder/Title/Title - Instrument.pdf
+        output_folder = os.path.join(base_folder, title_folder)
+        
+        # Create the folder if it doesn't exist
+        try:
+            os.makedirs(output_folder, exist_ok=True)
+        except Exception as e:
+            messagebox.showerror("Error", f"Could not create folder:\n{output_folder}\n\n{str(e)}")
+            return
+        
+        # Full path to PDF file
+        full_path = os.path.join(output_folder, filename)
+        
+        try:
+            self.status_label.config(text="Generating PDF...")
+            self.root.update()
+            
+            # Get page paths
+            page_paths = self.page_manager.get_page_paths()
+            
+            # Generate PDF
+            output_config = self.config.get("output", {})
+            pdf_path = self.pdf_generator.create_pdf(
+                page_paths,
+                output_path=full_path,
+                quality=output_config.get("pdf_quality", 95)
+            )
+            
+            # Store metadata and update catalog
+            self._update_catalog(metadata)
+            
+            # Clear all pages automatically (no confirmation)
+            self.page_manager.clear_all()
+            self.update_page_list()
+            self.update_page_gallery()
+            
+            self.status_label.config(text=f"PDF saved and cleared: {pdf_path}")
+            
+            # Show brief notification (no need to click OK)
+            # User can continue scanning immediately
             
         except Exception as e:
             messagebox.showerror("Error", f"Failed to create PDF: {str(e)}")
