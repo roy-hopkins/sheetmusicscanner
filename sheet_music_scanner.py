@@ -148,7 +148,8 @@ class SheetMusicScannerApp:
             "output": {
                 "default_output_dir": "scanned_sheets",
                 "image_format": "jpg",
-                "pdf_quality": 95
+                "pdf_quality": 95,
+                "base_folder": os.path.join(os.path.expanduser("~"), "Documents", "SheetMusic")
             }
         }
     
@@ -301,6 +302,25 @@ class SheetMusicScannerApp:
         self.style_entry.grid(row=4, column=1, sticky=tk.EW, pady=2, padx=(5, 0))
         
         metadata_frame.columnconfigure(1, weight=1)
+        
+        # Base folder configuration
+        base_folder_frame = ttk.Frame(page_btn_frame)
+        base_folder_frame.pack(fill=tk.X, pady=(10, 5))
+        
+        ttk.Label(base_folder_frame, text="📁 Base Folder:", 
+                 font=("Arial", 9, "bold")).pack(side=tk.LEFT, padx=(0, 5))
+        
+        self.base_folder_var = tk.StringVar(
+            value=self.config.get("output", {}).get("base_folder", 
+                   os.path.join(os.path.expanduser("~"), "Documents", "SheetMusic"))
+        )
+        
+        base_folder_entry = ttk.Entry(base_folder_frame, textvariable=self.base_folder_var, 
+                                      state="readonly", width=20)
+        base_folder_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+        
+        ttk.Button(base_folder_frame, text="Browse...", 
+                  command=self._browse_base_folder, width=10).pack(side=tk.LEFT)
         
         # Status indicator for metadata extraction
         self.metadata_status_label = ttk.Label(page_btn_frame, text="", 
@@ -1073,6 +1093,27 @@ class SheetMusicScannerApp:
         y = (dialog.winfo_screenheight() // 2) - (dialog.winfo_height() // 2)
         dialog.geometry(f"+{x}+{y}")
     
+    def _browse_base_folder(self):
+        """Browse for base folder to save PDFs."""
+        current_folder = self.base_folder_var.get()
+        new_folder = filedialog.askdirectory(
+            title="Select Base Folder for PDFs",
+            initialdir=current_folder if os.path.exists(current_folder) else os.path.expanduser("~")
+        )
+        
+        if new_folder:
+            self.base_folder_var.set(new_folder)
+            # Update config
+            if "output" not in self.config:
+                self.config["output"] = {}
+            self.config["output"]["base_folder"] = new_folder
+            # Save to config file
+            try:
+                with open("config.json", 'w') as f:
+                    json.dump(self.config, f, indent=4)
+            except Exception as e:
+                print(f"Warning: Could not save config: {e}")
+    
     def save_pdf(self):
         """Save all pages as a PDF using metadata from UI fields."""
         if self.page_manager.get_page_count() == 0:
@@ -1088,19 +1129,30 @@ class SheetMusicScannerApp:
             "style": self.style_var.get().strip() or "Unknown"
         }
         
-        # Generate filename from metadata
-        suggested_filename = self._generate_filename_from_metadata(metadata)
+        # Generate filename from metadata (Title - Instrument.pdf)
+        filename = self._generate_filename_from_metadata(metadata)
         
-        # Ask for filename with suggestion
-        filename = filedialog.asksaveasfilename(
-            defaultextension=".pdf",
-            filetypes=[("PDF files", "*.pdf"), ("All files", "*.*")],
-            title="Save PDF as",
-            initialfile=suggested_filename
-        )
+        # Get base folder and create subfolder based on title
+        base_folder = self.base_folder_var.get()
         
-        if not filename:
+        # Sanitize title for folder name (remove invalid characters)
+        title_folder = metadata["title"]
+        invalid_chars = '<>:"/\\|?*'
+        for char in invalid_chars:
+            title_folder = title_folder.replace(char, '_')
+        
+        # Create the full path: base_folder/Title/Title - Instrument.pdf
+        output_folder = os.path.join(base_folder, title_folder)
+        
+        # Create the folder if it doesn't exist
+        try:
+            os.makedirs(output_folder, exist_ok=True)
+        except Exception as e:
+            messagebox.showerror("Error", f"Could not create folder:\n{output_folder}\n\n{str(e)}")
             return
+        
+        # Full path to PDF file
+        full_path = os.path.join(output_folder, filename)
         
         try:
             self.status_label.config(text="Generating PDF...")
@@ -1113,7 +1165,7 @@ class SheetMusicScannerApp:
             output_config = self.config.get("output", {})
             pdf_path = self.pdf_generator.create_pdf(
                 page_paths,
-                output_path=filename,  # Pass the full path selected by user
+                output_path=full_path,
                 quality=output_config.get("pdf_quality", 95)
             )
             
