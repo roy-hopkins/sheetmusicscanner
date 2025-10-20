@@ -149,7 +149,8 @@ class SheetMusicScannerApp:
                 "default_output_dir": "scanned_sheets",
                 "image_format": "jpg",
                 "pdf_quality": 95,
-                "base_folder": os.path.join(os.path.expanduser("~"), "Documents", "SheetMusic")
+                "base_folder": os.path.join(os.path.expanduser("~"), "Documents", "SheetMusic"),
+                "catalog_dir": os.path.join(os.path.expanduser("~"), "Documents", "SheetMusic")
             }
         }
     
@@ -305,9 +306,9 @@ class SheetMusicScannerApp:
         
         # Base folder configuration
         base_folder_frame = ttk.Frame(page_btn_frame)
-        base_folder_frame.pack(fill=tk.X, pady=(10, 5))
+        base_folder_frame.pack(fill=tk.X, pady=(10, 2))
         
-        ttk.Label(base_folder_frame, text="📁 Base Folder:", 
+        ttk.Label(base_folder_frame, text="📁 PDF Folder:", 
                  font=("Arial", 9, "bold")).pack(side=tk.LEFT, padx=(0, 5))
         
         self.base_folder_var = tk.StringVar(
@@ -321,6 +322,25 @@ class SheetMusicScannerApp:
         
         ttk.Button(base_folder_frame, text="Browse...", 
                   command=self._browse_base_folder, width=10).pack(side=tk.LEFT)
+        
+        # Catalog directory configuration
+        catalog_folder_frame = ttk.Frame(page_btn_frame)
+        catalog_folder_frame.pack(fill=tk.X, pady=(2, 5))
+        
+        ttk.Label(catalog_folder_frame, text="📊 Catalog Folder:", 
+                 font=("Arial", 9, "bold")).pack(side=tk.LEFT, padx=(0, 5))
+        
+        self.catalog_folder_var = tk.StringVar(
+            value=self.config.get("output", {}).get("catalog_dir", 
+                   os.path.join(os.path.expanduser("~"), "Documents", "SheetMusic"))
+        )
+        
+        catalog_folder_entry = ttk.Entry(catalog_folder_frame, textvariable=self.catalog_folder_var, 
+                                        state="readonly", width=20)
+        catalog_folder_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+        
+        ttk.Button(catalog_folder_frame, text="Browse...", 
+                  command=self._browse_catalog_folder, width=10).pack(side=tk.LEFT)
         
         # Status indicator for metadata extraction
         self.metadata_status_label = ttk.Label(page_btn_frame, text="", 
@@ -1114,6 +1134,27 @@ class SheetMusicScannerApp:
             except Exception as e:
                 print(f"Warning: Could not save config: {e}")
     
+    def _browse_catalog_folder(self):
+        """Browse for catalog folder to save catalog.md and catalog.csv."""
+        current_folder = self.catalog_folder_var.get()
+        new_folder = filedialog.askdirectory(
+            title="Select Catalog Folder",
+            initialdir=current_folder if os.path.exists(current_folder) else os.path.expanduser("~")
+        )
+        
+        if new_folder:
+            self.catalog_folder_var.set(new_folder)
+            # Update config
+            if "output" not in self.config:
+                self.config["output"] = {}
+            self.config["output"]["catalog_dir"] = new_folder
+            # Save to config file
+            try:
+                with open("config.json", 'w') as f:
+                    json.dump(self.config, f, indent=4)
+            except Exception as e:
+                print(f"Warning: Could not save config: {e}")
+    
     def save_pdf(self):
         """Save all pages as a PDF using metadata from UI fields."""
         if self.page_manager.get_page_count() == 0:
@@ -1596,13 +1637,16 @@ class SheetMusicScannerApp:
         """
         try:
             output_config = self.config.get("output", {})
-            output_dir = output_config.get("default_output_dir", "scanned_sheets")
+            # Use catalog_dir if configured, otherwise fall back to default_output_dir
+            catalog_dir = output_config.get("catalog_dir")
+            if not catalog_dir:
+                catalog_dir = output_config.get("default_output_dir", "scanned_sheets")
             
             # Ensure output directory exists
-            os.makedirs(output_dir, exist_ok=True)
+            os.makedirs(catalog_dir, exist_ok=True)
             
             # Markdown catalog
-            md_catalog_path = os.path.join(output_dir, "catalog.md")
+            md_catalog_path = os.path.join(catalog_dir, "catalog.md")
             
             # Check if catalog exists
             if os.path.exists(md_catalog_path):
@@ -1617,7 +1661,7 @@ class SheetMusicScannerApp:
                     f.write(self.llm_extractor.format_catalog_entry_markdown(metadata) + "\n")
             
             # CSV catalog
-            csv_catalog_path = os.path.join(output_dir, "catalog.csv")
+            csv_catalog_path = os.path.join(catalog_dir, "catalog.csv")
             
             if os.path.exists(csv_catalog_path):
                 # Append to existing CSV
