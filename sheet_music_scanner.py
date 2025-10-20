@@ -1419,7 +1419,9 @@ class SheetMusicScannerApp:
             )
             
             # Store metadata and update catalog
+            print(f"DEBUG: Updating catalog with metadata: {metadata}")
             self._update_catalog(metadata)
+            print(f"DEBUG: Catalog update completed")
             
             # Clear all pages automatically (no confirmation)
             self.page_manager.clear_all()
@@ -1855,47 +1857,63 @@ class SheetMusicScannerApp:
             metadata: Metadata dictionary from LLM extraction
         """
         try:
-            output_config = self.config.get("output", {})
-            # Use catalog_dir if configured, otherwise fall back to default_output_dir
-            catalog_dir = output_config.get("catalog_dir")
+            # Get catalog directory from UI variable (not from config file)
+            catalog_dir = self.catalog_folder_var.get()
+            
+            # Fallback if not set
             if not catalog_dir:
-                catalog_dir = output_config.get("default_output_dir", "scanned_sheets")
+                output_config = self.config.get("output", {})
+                catalog_dir = output_config.get("catalog_dir")
+                if not catalog_dir:
+                    catalog_dir = output_config.get("default_output_dir", "scanned_sheets")
+            
+            print(f"DEBUG: Catalog directory: {catalog_dir}")
             
             # Ensure output directory exists
             os.makedirs(catalog_dir, exist_ok=True)
             
             # Markdown catalog
             md_catalog_path = os.path.join(catalog_dir, "catalog.md")
+            print(f"DEBUG: Markdown catalog path: {md_catalog_path}")
             
             # Check if catalog exists
             if os.path.exists(md_catalog_path):
                 # Append to existing catalog
                 with open(md_catalog_path, 'a', encoding='utf-8') as f:
                     f.write("\n" + self.llm_extractor.format_catalog_entry_markdown(metadata))
+                print(f"DEBUG: Appended to existing markdown catalog")
             else:
                 # Create new catalog with header
                 with open(md_catalog_path, 'w', encoding='utf-8') as f:
                     f.write("# Sheet Music Catalog\n\n")
                     f.write(self.llm_extractor.get_catalog_header_markdown() + "\n")
                     f.write(self.llm_extractor.format_catalog_entry_markdown(metadata) + "\n")
+                print(f"DEBUG: Created new markdown catalog")
             
             # CSV catalog
             csv_catalog_path = os.path.join(catalog_dir, "catalog.csv")
+            print(f"DEBUG: CSV catalog path: {csv_catalog_path}")
             
             if os.path.exists(csv_catalog_path):
                 # Append to existing CSV
                 with open(csv_catalog_path, 'a', encoding='utf-8') as f:
                     f.write("\n" + self.llm_extractor.format_catalog_entry_csv(metadata))
+                print(f"DEBUG: Appended to existing CSV catalog")
             else:
                 # Create new CSV with header
                 with open(csv_catalog_path, 'w', encoding='utf-8') as f:
                     f.write(self.llm_extractor.get_catalog_header_csv() + "\n")
                     f.write(self.llm_extractor.format_catalog_entry_csv(metadata) + "\n")
+                print(f"DEBUG: Created new CSV catalog")
             
             print(f"✅ Catalog updated: {md_catalog_path}")
             
         except Exception as e:
-            print(f"Warning: Failed to update catalog: {e}")
+            print(f"❌ ERROR: Failed to update catalog: {e}")
+            import traceback
+            traceback.print_exc()
+            # Re-raise to make sure error is visible
+            raise
     
     def on_closing(self):
         """Handle application closing."""
