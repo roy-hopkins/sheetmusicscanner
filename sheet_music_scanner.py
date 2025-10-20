@@ -152,9 +152,21 @@ class SheetMusicScannerApp:
         left_panel = ttk.Frame(main_container)
         main_container.add(left_panel, weight=3)
         
-        # Camera preview label
-        self.preview_label = ttk.Label(left_panel, text="Camera Preview", background="black")
-        self.preview_label.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        # Top section - Camera preview
+        camera_frame = ttk.LabelFrame(left_panel, text="📷 Live Camera Feed", padding=5)
+        camera_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=(5, 2))
+        
+        self.preview_label = ttk.Label(camera_frame, text="Camera Preview", background="black")
+        self.preview_label.pack(fill=tk.BOTH, expand=True)
+        
+        # Bottom section - Latest page preview
+        latest_page_frame = ttk.LabelFrame(left_panel, text="📄 Latest Captured Page", padding=5)
+        latest_page_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=(2, 5))
+        
+        self.latest_page_label = ttk.Label(latest_page_frame, text="No pages captured yet", 
+                                          background="gray", foreground="white",
+                                          font=("Arial", 10))
+        self.latest_page_label.pack(fill=tk.BOTH, expand=True)
         
         # Control buttons
         control_frame = ttk.Frame(left_panel)
@@ -342,43 +354,92 @@ class SheetMusicScannerApp:
             messagebox.showwarning("Warning", "Please start scanning first")
             return
         
+        # Create processing dialog
+        progress_window = tk.Toplevel(self.root)
+        progress_window.title("Processing...")
+        progress_window.geometry("400x150")
+        progress_window.transient(self.root)
+        progress_window.grab_set()
+        
+        # Center the window
+        progress_window.update_idletasks()
+        x = (progress_window.winfo_screenwidth() // 2) - (400 // 2)
+        y = (progress_window.winfo_screenheight() // 2) - (150 // 2)
+        progress_window.geometry(f"400x150+{x}+{y}")
+        
+        # Create content
+        frame = ttk.Frame(progress_window, padding=20)
+        frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Message label
+        message_label = ttk.Label(frame, text="⏳ Processing page...", 
+                                 font=("Arial", 12, "bold"), justify=tk.CENTER)
+        message_label.pack(pady=(10, 5))
+        
+        # Details label
+        detail_label = ttk.Label(frame, text="Detecting edges and enhancing image...", 
+                                font=("Arial", 9), justify=tk.CENTER)
+        detail_label.pack(pady=(0, 10))
+        
+        # Progress bar (indeterminate)
+        progress_bar = ttk.Progressbar(frame, mode='indeterminate', length=300)
+        progress_bar.pack(pady=10)
+        progress_bar.start(10)
+        
+        # Force update to show the dialog
+        progress_window.update()
         self.status_label.config(text="Processing page...")
         
-        # Process the image
-        img_config = self.config.get("image_processing", {})
-        success, processed, visualization = self.processor.process_image(
-            self.current_frame,
-            target_width=img_config.get("target_width", 2480),
-            target_height=img_config.get("target_height", 3508),
-            apply_adaptive_threshold=img_config.get("apply_adaptive_threshold", False),
-            enhance_contrast=img_config.get("enhance_contrast", True),
-            contrast_method=img_config.get("contrast_method", "clahe"),
-            denoise_strength=img_config.get("denoise_strength", 5),
-            contrast_clip_limit=img_config.get("contrast_clip_limit", 2.0),
-            white_balance=img_config.get("white_balance_auto", True),
-            whiten_background=img_config.get("whiten_background", 0),
-            brightness_adjustment=img_config.get("brightness_adjustment", 0),
-            sharpness=img_config.get("sharpness", 0),
-            convert_to_monochrome=img_config.get("convert_to_monochrome", False),
-            monochrome_threshold=img_config.get("monochrome_threshold", 200)
-        )
-        
-        if success and processed is not None:
-            # Add to page manager
-            output_config = self.config.get("output", {})
-            self.page_manager.add_page(processed, 
-                                      image_format=output_config.get("image_format", "jpg"))
+        try:
+            # Process the image
+            img_config = self.config.get("image_processing", {})
+            success, processed, visualization = self.processor.process_image(
+                self.current_frame,
+                target_width=img_config.get("target_width", 2480),
+                target_height=img_config.get("target_height", 3508),
+                apply_adaptive_threshold=img_config.get("apply_adaptive_threshold", False),
+                enhance_contrast=img_config.get("enhance_contrast", True),
+                contrast_method=img_config.get("contrast_method", "clahe"),
+                denoise_strength=img_config.get("denoise_strength", 5),
+                contrast_clip_limit=img_config.get("contrast_clip_limit", 2.0),
+                white_balance=img_config.get("white_balance_auto", True),
+                whiten_background=img_config.get("whiten_background", 0),
+                brightness_adjustment=img_config.get("brightness_adjustment", 0),
+                sharpness=img_config.get("sharpness", 0),
+                convert_to_monochrome=img_config.get("convert_to_monochrome", False),
+                monochrome_threshold=img_config.get("monochrome_threshold", 200)
+            )
             
-            # Update UI
-            self.update_page_list()
-            self.status_label.config(text=f"Page captured! Total: {self.page_manager.get_page_count()}")
-            
-            # If this is the first page, automatically extract metadata
-            if self.page_manager.get_page_count() == 1:
-                self.root.after(100, self.auto_extract_metadata)
-        else:
-            messagebox.showerror("Error", "Could not detect page edges. Please adjust positioning.")
-            self.status_label.config(text="Failed to capture page")
+            if success and processed is not None:
+                # Add to page manager
+                output_config = self.config.get("output", {})
+                self.page_manager.add_page(processed, 
+                                          image_format=output_config.get("image_format", "jpg"))
+                
+                # Update UI
+                self.update_page_list()
+                self.update_latest_page_preview()  # Update the preview panel
+                self.status_label.config(text=f"Page captured! Total: {self.page_manager.get_page_count()}")
+                
+                # Check if this is the first page for metadata extraction
+                is_first_page = self.page_manager.get_page_count() == 1
+                
+                # Close processing dialog
+                progress_window.destroy()
+                
+                # If this is the first page, automatically extract metadata
+                if is_first_page:
+                    self.root.after(100, self.auto_extract_metadata)
+            else:
+                # Close processing dialog
+                progress_window.destroy()
+                messagebox.showerror("Error", "Could not detect page edges. Please adjust positioning.")
+                self.status_label.config(text="Failed to capture page")
+        except Exception as e:
+            # Close processing dialog on error
+            progress_window.destroy()
+            messagebox.showerror("Error", f"Error processing page: {str(e)}")
+            self.status_label.config(text="Error processing page")
     
     def update_page_list(self):
         """Update the page list display."""
@@ -386,6 +447,56 @@ class SheetMusicScannerApp:
         for i in range(self.page_manager.get_page_count()):
             self.page_listbox.insert(tk.END, f"Page {i + 1}")
         self.page_count_label.config(text=f"Pages: {self.page_manager.get_page_count()}")
+    
+    def update_latest_page_preview(self):
+        """Update the preview panel with the latest captured page."""
+        page_count = self.page_manager.get_page_count()
+        
+        if page_count == 0:
+            # No pages captured yet
+            self.latest_page_label.config(image="", text="No pages captured yet",
+                                         background="gray", foreground="white")
+            return
+        
+        # Get the latest page (last one added)
+        latest_page = self.page_manager.get_page(page_count - 1)
+        
+        if latest_page is None:
+            return
+        
+        try:
+            # Get the size of the preview label
+            self.latest_page_label.update_idletasks()
+            label_width = max(self.latest_page_label.winfo_width(), 100)
+            label_height = max(self.latest_page_label.winfo_height(), 100)
+            
+            # Calculate scaling to fit the label while maintaining aspect ratio
+            img_height, img_width = latest_page.shape[:2]
+            scale_width = label_width / img_width
+            scale_height = label_height / img_height
+            scale = min(scale_width, scale_height) * 0.95  # 95% to add small margin
+            
+            new_width = int(img_width * scale)
+            new_height = int(img_height * scale)
+            
+            # Resize the image
+            resized = cv2.resize(latest_page, (new_width, new_height), interpolation=cv2.INTER_AREA)
+            
+            # Convert BGR to RGB
+            rgb_image = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+            
+            # Convert to PIL Image and then to PhotoImage
+            pil_image = Image.fromarray(rgb_image)
+            photo = ImageTk.PhotoImage(pil_image)
+            
+            # Update the label
+            self.latest_page_label.config(image=photo, text="", background="black")
+            self.latest_page_label.image = photo  # Keep a reference to prevent garbage collection
+            
+        except Exception as e:
+            print(f"Error updating latest page preview: {e}")
+            self.latest_page_label.config(image="", text=f"Page {page_count}",
+                                         background="gray", foreground="white")
     
     def delete_selected_page(self):
         """Delete the selected page."""
@@ -398,6 +509,7 @@ class SheetMusicScannerApp:
         if messagebox.askyesno("Confirm", f"Delete Page {index + 1}?"):
             self.page_manager.remove_page(index)
             self.update_page_list()
+            self.update_latest_page_preview()  # Update preview after deletion
             self.status_label.config(text=f"Page {index + 1} deleted")
     
     def move_page_up(self):
@@ -410,6 +522,7 @@ class SheetMusicScannerApp:
         if index > 0:
             self.page_manager.move_page(index, index - 1)
             self.update_page_list()
+            self.update_latest_page_preview()  # Update preview after reordering
             self.page_listbox.selection_set(index - 1)
     
     def move_page_down(self):
@@ -422,6 +535,7 @@ class SheetMusicScannerApp:
         if index < self.page_manager.get_page_count() - 1:
             self.page_manager.move_page(index, index + 1)
             self.update_page_list()
+            self.update_latest_page_preview()  # Update preview after reordering
             self.page_listbox.selection_set(index + 1)
     
     def preview_selected_page(self):
@@ -463,6 +577,7 @@ class SheetMusicScannerApp:
         if messagebox.askyesno("Confirm", "Clear all pages?"):
             self.page_manager.clear_all()
             self.update_page_list()
+            self.update_latest_page_preview()  # Update preview after clearing all
             self.status_label.config(text="All pages cleared")
     
     def show_image_settings(self):
@@ -1154,6 +1269,41 @@ class SheetMusicScannerApp:
             self.metadata_status_label.config(text="⚠️ OCR not available")
             return
         
+        # Create processing dialog for metadata extraction
+        progress_window = tk.Toplevel(self.root)
+        progress_window.title("Extracting Metadata...")
+        progress_window.geometry("450x180")
+        progress_window.transient(self.root)
+        progress_window.grab_set()
+        
+        # Center the window
+        progress_window.update_idletasks()
+        x = (progress_window.winfo_screenwidth() // 2) - (450 // 2)
+        y = (progress_window.winfo_screenheight() // 2) - (180 // 2)
+        progress_window.geometry(f"450x180+{x}+{y}")
+        
+        # Create content
+        frame = ttk.Frame(progress_window, padding=20)
+        frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Icon and message
+        message_label = ttk.Label(frame, text="🤖 Extracting Metadata with AI...", 
+                                 font=("Arial", 12, "bold"), justify=tk.CENTER)
+        message_label.pack(pady=(10, 5))
+        
+        # Details label
+        detail_label = ttk.Label(frame, text="Running OCR and analyzing with LLM...\nThis may take 5-10 seconds.", 
+                                font=("Arial", 9), justify=tk.CENTER, foreground="gray")
+        detail_label.pack(pady=(0, 10))
+        
+        # Progress bar
+        progress_bar = ttk.Progressbar(frame, mode='indeterminate', length=350)
+        progress_bar.pack(pady=10)
+        progress_bar.start(10)
+        
+        # Force update to show the dialog
+        progress_window.update()
+        
         try:
             self.metadata_status_label.config(text="🤖 Extracting metadata...")
             self.status_label.config(text="Extracting metadata with AI...")
@@ -1162,10 +1312,15 @@ class SheetMusicScannerApp:
             # Get first page
             first_page = self.page_manager.get_page(0)
             if first_page is None:
+                progress_window.destroy()
                 self.metadata_status_label.config(text="⚠️ Could not load page")
                 return
             
             print(f"DEBUG: First page shape: {first_page.shape}")
+            
+            # Update progress message
+            detail_label.config(text="Running OCR on first page...")
+            progress_window.update()
             
             # Extract text using the same method as "Extract text from first page" feature
             # This uses intelligent metadata region detection (above first staff line)
@@ -1182,8 +1337,15 @@ class SheetMusicScannerApp:
             else:
                 print(ocr_text)  # Print all if short
             
+            # Update progress message
+            detail_label.config(text="Analyzing text with LLM (5-10 seconds)...")
+            progress_window.update()
+            
             # Use LLM to extract structured metadata
             metadata = self.llm_extractor.extract_metadata(ocr_text)
+            
+            # Close the progress window
+            progress_window.destroy()
             
             # Update UI fields with extracted metadata
             self.title_var.set(metadata.get('title', ''))
@@ -1211,6 +1373,9 @@ class SheetMusicScannerApp:
             self.status_label.config(text="Metadata extracted - review and edit if needed")
             
         except Exception as e:
+            # Close progress window on error
+            if 'progress_window' in locals() and progress_window.winfo_exists():
+                progress_window.destroy()
             print(f"Metadata extraction failed: {e}")
             self.metadata_status_label.config(text="❌ Extraction failed")
             self.status_label.config(text="Ready")
@@ -1305,8 +1470,7 @@ class SheetMusicScannerApp:
             self.camera.release()
         
         # Clean up temporary files
-        if messagebox.askyesno("Cleanup", "Delete temporary image files?"):
-            self.page_manager.cleanup_temp()
+        self.page_manager.cleanup_temp()
         
         self.root.destroy()
 
