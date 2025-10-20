@@ -229,7 +229,15 @@ RULES:
 1. For title: Look for the main song/piece title
 2. For composer: Look for "by [Name]", "music by [Name]", "composed by [Name]", etc.
 3. For arranger: Look for "arr. by [Name]", "arranged by [Name]", "arranger: [Name]", etc.
-4. For instrument: Look for instrument names like "Piano", "1st Bb Trumpet", "Alto Saxophone", "Violin", etc.
+4. For instrument: IMPORTANT - Include the part number if specified! Look for patterns like:
+   - "1st Alto Saxophone" (not just "Alto Saxophone")
+   - "2nd Bb Trumpet" (not just "Bb Trumpet")
+   - "3rd Trombone" (not just "Trombone")
+   - "First Tenor Sax" (not just "Tenor Sax")
+   - If no part number is found, just use the instrument name (e.g., "Piano", "Guitar", "Violin")
+   - Common patterns: "1st", "2nd", "3rd", "4th", "First", "Second", "Third", "Fourth", "I", "II", "III", "IV"
+   - Examples: "1st Alto Sax", "2nd Bb Trumpet", "3rd Trombone", "4th Horn", "Alto Saxophone 1", "Trumpet 2"
+   Regardless of the part number style in the original, create the output as "1st", "2nd", "3rd", etc.
 5. For style: Infer from tempo markings, time signatures, or explicit labels like "Cha Cha", "Swing", "Waltz", etc.
 6. Use "Unknown" for any field you cannot determine with reasonable confidence
 7. For confidence: "high" if you found 3+ fields clearly, "medium" if 2 fields, "low" if 1 or fewer
@@ -240,7 +248,17 @@ Example output format:
     "title": "Skyliner",
     "composer": "Charlie Barnet",
     "arranger": "Billy Moore Jnr",
-    "instrument": "Piano Conductor",
+    "instrument": "1st Alto Saxophone",
+    "style": "Swing",
+    "confidence": "high"
+}}
+
+Another example:
+{{
+    "title": "In the Mood",
+    "composer": "Joe Garland",
+    "arranger": "Unknown",
+    "instrument": "2nd Bb Trumpet",
     "style": "Swing",
     "confidence": "high"
 }}"""
