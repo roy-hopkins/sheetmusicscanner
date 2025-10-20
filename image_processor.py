@@ -31,7 +31,11 @@ class ImageProcessor:
     
     def detect_edges(self, image: np.ndarray) -> Tuple[bool, Optional[np.ndarray]]:
         """
-        Detect the four corners of the sheet music page.
+        Detect the four corners of the sheet music page using improved boundary detection.
+        
+        This method focuses on finding the actual page edges (white/browned paper vs background)
+        rather than detecting content on the page (staff lines, notes, etc.). It uses multiple
+        techniques to ensure reliable detection even with frayed or folded corners.
         
         Args:
             image: Input image (BGR format)
@@ -45,8 +49,155 @@ class ImageProcessor:
         # Apply Gaussian blur to reduce noise
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
         
-        # Apply Canny edge detection
-        edges = cv2.Canny(blurred, self.canny_threshold1, self.canny_threshold2)
+        # Method 1: Brightness-based thresholding to find the page
+        # Sheet music pages are typically bright (white or browned-white)
+        # Use Otsu's method to automatically find the best threshold
+        _, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        
+        # Morphological operations to clean up the mask and close small gaps
+        # This helps with frayed edges and small tears
+        kernel = np.ones((7, 7), np.uint8)
+        # Close operation: fills small holes and connects nearby regions
+        thresh = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=3)
+        # Open operation: removes small noise
+        thresh = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel, iterations=2)
+        
+        # Find contours on the thresholded image
+        contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        
+        if not contours:
+            # Fallback to edge-based detection if threshold method fails
+            return self._detect_edges_fallback(gray, blurred)
+        
+        # Sort contours by area and get the largest one (should be the page)
+        contours = sorted(contours, key=cv2.contourArea, reverse=True)
+        
+        for contour in contours[:3]:  # Check top 3 largest contours
+            area = cv2.contourArea(contour)
+            
+            if area < self.min_contour_area:
+                continue
+            
+            # Calculate the perimeter
+            perimeter = cv2.arcLength(contour, True)
+            
+            # First, get the convex hull to find the outermost boundary
+            # This helps identify where corners should be (fixes folds), but we'll
+            # still detect actual page edges to avoid including background
+            hull = cv2.convexHull(contour)
+            
+            # Try line-based detection with convex hull as boundary constraints
+            # This finds actual page edges while using hull to constrain fold corners
+            success, corners = self._detect_edges_from_lines(thresh, contour, hull)
+            if success and corners is not None:
+                # Verify aspect ratio
+                rect = self.order_points(corners.astype(np.float32))
+                width1 = np.linalg.norm(rect[1] - rect[0])
+                width2 = np.linalg.norm(rect[2] - rect[3])
+                height1 = np.linalg.norm(rect[3] - rect[0])
+                height2 = np.linalg.norm(rect[2] - rect[1])
+                
+                avg_width = (width1 + width2) / 2
+                avg_height = (height1 + height2) / 2
+                aspect_ratio = max(avg_width, avg_height) / min(avg_width, avg_height)
+                
+                if 1.0 <= aspect_ratio <= 2.0:  # Slightly relaxed for line detection
+                    return True, corners
+                width2 = np.linalg.norm(rect[2] - rect[3])
+                height1 = np.linalg.norm(rect[3] - rect[0])
+                height2 = np.linalg.norm(rect[2] - rect[1])
+                
+                avg_width = (width1 + width2) / 2
+                avg_height = (height1 + height2) / 2
+                aspect_ratio = max(avg_width, avg_height) / min(avg_width, avg_height)
+                
+                if 1.0 <= aspect_ratio <= 2.0:  # Slightly relaxed for line detection
+                    return True, corners
+            
+            # Fallback: Approximate the contour to a polygon
+            # Use adaptive epsilon based on perimeter for better accuracy
+            epsilon = self.epsilon_factor * perimeter
+            approx = cv2.approxPolyDP(contour, epsilon, True)
+            
+            # If we have a quadrilateral, check if it's page-shaped
+            if len(approx) == 4:
+                # Verify it's roughly rectangular (aspect ratio check)
+                rect = self.order_points(approx.reshape(4, 2).astype(np.float32))
+                
+                # Calculate width and height
+                width1 = np.linalg.norm(rect[1] - rect[0])
+                width2 = np.linalg.norm(rect[2] - rect[3])
+                height1 = np.linalg.norm(rect[3] - rect[0])
+                height2 = np.linalg.norm(rect[2] - rect[1])
+                
+                avg_width = (width1 + width2) / 2
+                avg_height = (height1 + height2) / 2
+                
+                # Check aspect ratio (typical paper is between 1:1.2 and 1:1.8)
+                aspect_ratio = max(avg_width, avg_height) / min(avg_width, avg_height)
+                
+                if 1.2 <= aspect_ratio <= 1.8:
+                    # This looks like a page!
+                    return True, approx.reshape(4, 2)
+            
+            # If we have more than 4 points, try minimum area rectangle
+            elif len(approx) > 4:
+                # Try line-based detection to handle folded/missing corners
+                success, corners = self._detect_edges_from_lines(thresh, contour)
+                if success and corners is not None:
+                    # Verify aspect ratio
+                    rect = self.order_points(corners.astype(np.float32))
+                    width1 = np.linalg.norm(rect[1] - rect[0])
+                    width2 = np.linalg.norm(rect[2] - rect[3])
+                    height1 = np.linalg.norm(rect[3] - rect[0])
+                    height2 = np.linalg.norm(rect[2] - rect[1])
+                    
+                    avg_width = (width1 + width2) / 2
+                    avg_height = (height1 + height2) / 2
+                    aspect_ratio = max(avg_width, avg_height) / min(avg_width, avg_height)
+                    
+                    if 1.2 <= aspect_ratio <= 1.8:
+                        return True, corners
+                
+                # Fallback: Fit a minimum area rectangle (handles rotation)
+                rect = cv2.minAreaRect(contour)
+                box = cv2.boxPoints(rect)
+                box = np.intp(box)
+                
+                # Check if this rectangle is large enough and page-shaped
+                width = rect[1][0]
+                height = rect[1][1]
+                
+                if width > 0 and height > 0:
+                    aspect_ratio = max(width, height) / min(width, height)
+                    
+                    if 1.2 <= aspect_ratio <= 1.8 and cv2.contourArea(box) >= self.min_contour_area:
+                        # Use the fitted rectangle corners
+                        return True, box
+        
+        # If threshold-based method didn't work, try edge-based detection
+        return self._detect_edges_fallback(gray, blurred)
+    
+    def _detect_edges_fallback(self, gray: np.ndarray, blurred: np.ndarray) -> Tuple[bool, Optional[np.ndarray]]:
+        """
+        Fallback edge detection using Canny edges.
+        
+        This is used when the brightness-based method fails (e.g., poor lighting).
+        
+        Args:
+            gray: Grayscale image
+            blurred: Blurred grayscale image
+            
+        Returns:
+            Tuple of (success, corners)
+        """
+        # Apply Canny edge detection with adaptive thresholds
+        # Use median-based thresholds for better adaptability
+        median_val = np.median(blurred)
+        lower = int(max(0, 0.7 * median_val))
+        upper = int(min(255, 1.3 * median_val))
+        
+        edges = cv2.Canny(blurred, lower, upper)
         
         # Dilate edges to close gaps
         kernel = np.ones((5, 5), np.uint8)
@@ -58,24 +209,342 @@ class ImageProcessor:
         if not contours:
             return False, None
         
-        # Sort contours by area and get the largest one
+        # Sort by area
         contours = sorted(contours, key=cv2.contourArea, reverse=True)
         
-        for contour in contours:
+        for contour in contours[:3]:
             area = cv2.contourArea(contour)
             
             if area < self.min_contour_area:
                 continue
             
-            # Approximate the contour to a polygon
-            epsilon = self.epsilon_factor * cv2.arcLength(contour, True)
+            # Approximate to polygon
+            perimeter = cv2.arcLength(contour, True)
+            epsilon = self.epsilon_factor * perimeter
             approx = cv2.approxPolyDP(contour, epsilon, True)
             
-            # If we have a quadrilateral, we found the page
+            # Accept quadrilaterals
             if len(approx) == 4:
                 return True, approx.reshape(4, 2)
         
         return False, None
+    
+    def _detect_edges_from_lines(self, thresh: np.ndarray, contour: np.ndarray, 
+                                 hull: Optional[np.ndarray] = None) -> Tuple[bool, Optional[np.ndarray]]:
+        """
+        Detect page edges by finding straight lines along the page boundary.
+        
+        This method is robust to folded or missing corners because it finds the
+        straight edges of the page and extrapolates to their intersections.
+        Uses convex hull to identify the outermost corners as a guide.
+        
+        Args:
+            thresh: Binary threshold image
+            contour: The detected page contour
+            hull: Optional convex hull of the contour
+            
+        Returns:
+            Tuple of (success, corners) where corners are the 4 intersection points
+        """
+        # Get the convex hull if not provided - this represents the outermost boundary
+        if hull is None:
+            hull = cv2.convexHull(contour)
+        
+        # Get bounding box of the contour (actual page, not hull)
+        x, y, w, h = cv2.boundingRect(contour)
+        
+        # Add margin for edge detection
+        margin = 30
+        x1 = max(0, x - margin)
+        y1 = max(0, y - margin)
+        x2 = min(thresh.shape[1], x + w + margin)
+        y2 = min(thresh.shape[0], y + h + margin)
+        
+        # Extract the region of interest
+        roi = thresh[y1:y2, x1:x2]
+        
+        # Create an edge-only mask: find the boundary between white page and dark background
+        # Apply edge detection with erosion to find just the page boundary
+        kernel = np.ones((5, 5), np.uint8)
+        eroded = cv2.erode(roi, kernel, iterations=2)
+        page_boundary = roi - eroded  # This highlights just the page edges
+        
+        # Detect edges on the boundary
+        edges = cv2.Canny(page_boundary, 30, 100)
+        
+        # Dilate slightly to connect nearby edge segments
+        kernel = np.ones((3, 3), np.uint8)
+        edges = cv2.dilate(edges, kernel, iterations=1)
+        
+        # Use Hough Line Transform to detect straight edges
+        lines = cv2.HoughLinesP(edges, rho=1, theta=np.pi/180, threshold=30,
+                                minLineLength=int(min(w, h) * 0.3), maxLineGap=20)
+        
+        if lines is None or len(lines) < 4:
+            return False, None
+        
+        # Get the extremes from the convex hull to guide edge selection
+        hull_points = hull.reshape(-1, 2)
+        min_x = np.min(hull_points[:, 0])
+        max_x = np.max(hull_points[:, 0])
+        min_y = np.min(hull_points[:, 1])
+        max_y = np.max(hull_points[:, 1])
+        
+        # Find the outermost points on each edge from the hull
+        top_hull_points = hull_points[hull_points[:, 1] < min_y + h * 0.2]
+        bottom_hull_points = hull_points[hull_points[:, 1] > max_y - h * 0.2]
+        left_hull_points = hull_points[hull_points[:, 0] < min_x + w * 0.2]
+        right_hull_points = hull_points[hull_points[:, 0] > max_x - w * 0.2]
+        
+        # Group lines by orientation and proximity to hull edges
+        horizontal_lines = []
+        vertical_lines = []
+        
+        for line in lines:
+            lx1, ly1, lx2, ly2 = line[0]
+            
+            # Adjust coordinates back to full image space
+            lx1, lx2 = lx1 + x1, lx2 + x1
+            ly1, ly2 = ly1 + y1, ly2 + y1
+            
+            # Calculate angle and length
+            dx = lx2 - lx1
+            dy = ly2 - ly1
+            length = np.sqrt(dx*dx + dy*dy)
+            
+            if length < 50:  # Skip very short lines
+                continue
+            
+            angle = np.abs(np.arctan2(dy, dx) * 180 / np.pi)
+            
+            # Calculate which edge this line is closest to
+            avg_x = (lx1 + lx2) / 2
+            avg_y = (ly1 + ly2) / 2
+            
+            # Classify as horizontal or vertical with position
+            if angle < 20 or angle > 160:
+                # Horizontal line - classify as top or bottom based on position
+                edge_type = 'top' if avg_y < (min_y + max_y) / 2 else 'bottom'
+                # Only consider lines near the appropriate edge
+                if edge_type == 'top' and avg_y < min_y + h * 0.3:
+                    horizontal_lines.append((lx1, ly1, lx2, ly2, length, edge_type))
+                elif edge_type == 'bottom' and avg_y > max_y - h * 0.3:
+                    horizontal_lines.append((lx1, ly1, lx2, ly2, length, edge_type))
+            elif 70 < angle < 110:
+                # Vertical line - classify as left or right based on position
+                edge_type = 'left' if avg_x < (min_x + max_x) / 2 else 'right'
+                # Only consider lines near the appropriate edge
+                if edge_type == 'left' and avg_x < min_x + w * 0.3:
+                    vertical_lines.append((lx1, ly1, lx2, ly2, length, edge_type))
+                elif edge_type == 'right' and avg_x > max_x - w * 0.3:
+                    vertical_lines.append((lx1, ly1, lx2, ly2, length, edge_type))
+        
+        # Filter lines by edge type
+        top_lines = [l for l in horizontal_lines if l[5] == 'top']
+        bottom_lines = [l for l in horizontal_lines if l[5] == 'bottom']
+        left_lines = [l for l in vertical_lines if l[5] == 'left']
+        right_lines = [l for l in vertical_lines if l[5] == 'right']
+        
+        # Need at least 1 line for each edge
+        if not (top_lines and bottom_lines and left_lines and right_lines):
+            return False, None
+        
+        # Select the best line for each edge
+        # For edges, prefer lines that are:
+        # 1. Long (more reliable)
+        # 2. INSIDE the hull boundary (actual page edge, not background)
+        # 3. But not TOO far inside (should be near outer edge)
+        top_line = self._select_best_edge_line(top_lines, min_y, 'horizontal', prefer_inside=True)
+        bottom_line = self._select_best_edge_line(bottom_lines, max_y, 'horizontal', prefer_inside=True)
+        left_line = self._select_best_edge_line(left_lines, min_x, 'vertical', prefer_inside=True)
+        right_line = self._select_best_edge_line(right_lines, max_x, 'vertical', prefer_inside=True)
+        
+        if None in [top_line, bottom_line, left_line, right_line]:
+            return False, None
+        
+        # Find intersections of the four edges
+        corners = np.zeros((4, 2), dtype=np.float32)
+        
+        # Top-left: intersection of top and left
+        corners[0] = self._line_intersection(top_line, left_line)
+        # Top-right: intersection of top and right
+        corners[1] = self._line_intersection(top_line, right_line)
+        # Bottom-right: intersection of bottom and right
+        corners[2] = self._line_intersection(bottom_line, right_line)
+        # Bottom-left: intersection of bottom and left
+        corners[3] = self._line_intersection(bottom_line, left_line)
+        
+        # Verify all corners are valid (not NaN or infinite)
+        if np.any(np.isnan(corners)) or np.any(np.isinf(corners)):
+            return False, None
+        
+        # Verify corners are within reasonable bounds
+        img_height, img_width = thresh.shape
+        for corner in corners:
+            if corner[0] < -img_width*0.1 or corner[0] > img_width*1.1:
+                return False, None
+            if corner[1] < -img_height*0.1 or corner[1] > img_height*1.1:
+                return False, None
+        
+        return True, corners.astype(np.int32)
+    
+    def _select_best_edge_line(self, lines: List[Tuple[int, int, int, int, float, str]], 
+                                extreme_pos: float, orientation: str, prefer_inside: bool = False) -> Optional[Tuple[float, float, float]]:
+        """
+        Select the best line for an edge based on length and proximity to the extreme position.
+        
+        Args:
+            lines: List of line segments (x1, y1, x2, y2, length, edge_type)
+            extreme_pos: The extreme position from convex hull (min_y for top, max_y for bottom, etc.)
+            orientation: 'horizontal' or 'vertical'
+            prefer_inside: If True, prefer lines slightly inside the extreme (actual page edge vs background)
+            
+        Returns:
+            Line equation in form (a, b, c) where ax + by + c = 0, or None
+        """
+        if not lines:
+            return None
+        
+        best_line = None
+        best_score = -float('inf')
+        
+        for x1, y1, x2, y2, length, edge_type in lines:
+            # Calculate position relative to extreme
+            if orientation == 'horizontal':
+                avg_pos = (y1 + y2) / 2
+            else:  # vertical
+                avg_pos = (x1 + x2) / 2
+            
+            distance = abs(avg_pos - extreme_pos)
+            
+            # If prefer_inside, bias towards lines slightly inside the hull
+            # This finds the actual page edge (where white meets background)
+            # rather than the convex hull extreme (which might be fold or background)
+            if prefer_inside:
+                # Determine if this line is inside or outside the extreme
+                is_inside = False
+                if edge_type == 'top' and avg_pos > extreme_pos:
+                    is_inside = True  # Top edge: inside means lower (greater y)
+                elif edge_type == 'bottom' and avg_pos < extreme_pos:
+                    is_inside = True  # Bottom edge: inside means higher (lower y)
+                elif edge_type == 'left' and avg_pos > extreme_pos:
+                    is_inside = True  # Left edge: inside means rightward (greater x)
+                elif edge_type == 'right' and avg_pos < extreme_pos:
+                    is_inside = True  # Right edge: inside means leftward (lower x)
+                
+                # If inside and within reasonable range (not too far), prefer it
+                # Typical fold/background is 5-30 pixels from true edge
+                if is_inside and distance < 50:
+                    score = length * 3.0 - distance * 0.5  # Strongly prefer inside edges
+                else:
+                    score = length * 2.0 - distance  # Standard scoring
+            else:
+                # Standard scoring: prefer longer lines closer to extreme
+                score = length * 2.0 - distance
+            
+            if score > best_score:
+                best_score = score
+                # Convert to line equation
+                a = y2 - y1
+                b = -(x2 - x1)
+                c = (x2 - x1) * y1 - (y2 - y1) * x1
+                
+                # Normalize
+                norm = np.sqrt(a*a + b*b)
+                if norm > 0:
+                    best_line = (a/norm, b/norm, c/norm)
+        
+        return best_line
+    
+    def _merge_parallel_lines(self, lines: List[Tuple[int, int, int, int, float]], 
+                               edge: str) -> Optional[Tuple[float, float, float]]:
+        """
+        Merge parallel lines and return the line equation for the specified edge.
+        
+        Args:
+            lines: List of line segments (x1, y1, x2, y2, length)
+            edge: Which edge to extract ('top', 'bottom', 'left', 'right')
+            
+        Returns:
+            Line equation in form (a, b, c) where ax + by + c = 0, or None if failed
+        """
+        if not lines:
+            return None
+        
+        # Convert lines to (a, b, c) form and calculate position
+        line_equations = []
+        positions = []
+        weights = []
+        
+        for x1, y1, x2, y2, length in lines:
+            # Line equation: (y2-y1)x - (x2-x1)y + (x2-x1)y1 - (y2-y1)x1 = 0
+            a = y2 - y1
+            b = -(x2 - x1)
+            c = (x2 - x1) * y1 - (y2 - y1) * x1
+            
+            # Normalize
+            norm = np.sqrt(a*a + b*b)
+            if norm > 0:
+                a, b, c = a/norm, b/norm, c/norm
+                line_equations.append((a, b, c))
+                weights.append(length)  # Longer lines get more weight
+                
+                # Calculate average position
+                if edge in ['top', 'bottom']:
+                    # For horizontal edges, use y-position
+                    positions.append((y1 + y2) / 2)
+                else:
+                    # For vertical edges, use x-position
+                    positions.append((x1 + x2) / 2)
+        
+        if not line_equations:
+            return None
+        
+        # Select the appropriate edge
+        if edge == 'top':
+            # Topmost line (smallest y)
+            idx = np.argmin(positions)
+        elif edge == 'bottom':
+            # Bottommost line (largest y)
+            idx = np.argmax(positions)
+        elif edge == 'left':
+            # Leftmost line (smallest x)
+            idx = np.argmin(positions)
+        else:  # 'right'
+            # Rightmost line (largest x)
+            idx = np.argmax(positions)
+        
+        return line_equations[idx]
+    
+    def _line_intersection(self, line1: Tuple[float, float, float], 
+                          line2: Tuple[float, float, float]) -> np.ndarray:
+        """
+        Find intersection point of two lines.
+        
+        Args:
+            line1: Line equation (a, b, c) where ax + by + c = 0
+            line2: Line equation (a, b, c) where ax + by + c = 0
+            
+        Returns:
+            Intersection point (x, y)
+        """
+        a1, b1, c1 = line1
+        a2, b2, c2 = line2
+        
+        # Solve system of equations:
+        # a1*x + b1*y + c1 = 0
+        # a2*x + b2*y + c2 = 0
+        
+        det = a1 * b2 - a2 * b1
+        
+        if abs(det) < 1e-10:
+            # Lines are parallel, return center of image as fallback
+            return np.array([np.nan, np.nan], dtype=np.float32)
+        
+        x = (b1 * c2 - b2 * c1) / det
+        y = (a2 * c1 - a1 * c2) / det
+        
+        return np.array([x, y], dtype=np.float32)
     
     def order_points(self, pts: np.ndarray) -> np.ndarray:
         """

@@ -4,6 +4,7 @@ A Python application for bulk scanning sheet music using a webcam. The applicati
 
 ## Features
 
+- **🎯 Improved Edge Detection**: Smart boundary detection finds actual page edges (not content) and handles frayed/folded corners - see [IMPROVED_EDGE_DETECTION.md](IMPROVED_EDGE_DETECTION.md)
 - **Real-time Edge Detection**: Automatically detects the edges of sheet music pages using computer vision
 - **Perspective Correction**: Corrects skew and perspective distortion for perfectly aligned scans
 - **Auto-Rotation**: Automatically rotates landscape pages to portrait orientation
