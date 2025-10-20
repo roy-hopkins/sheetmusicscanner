@@ -1,0 +1,60 @@
+{
+    "camera_index": 0,
+    "camera_resolution": {
+        "width": 1920,
+        "height": 1080
+    },
+    "edge_detection": {
+        "canny_threshold1": 50,
+        "canny_threshold2": 150,
+        "min_contour_area": 50000,
+        "epsilon_factor": 0.02
+    },
+    "image_processing": {
+        "target_width": 2480,
+        "target_height": 3508,
+        "apply_adaptive_threshold": false,
+        "enhance_contrast": true,
+        "denoise_strength": 5,
+        "contrast_clip_limit": 2.0,
+        "contrast_method": "clahe",
+        "white_balance_auto": true,
+        "whiten_background": 0,
+        "brightness_adjustment": 0,
+        "sharpness": 0,
+        "convert_to_monochrome": false,
+        "monochrome_threshold": 200
+    },
+    "output": {
+        "default_output_dir": "scanned_sheets",
+        "image_format": "jpg",
+        "pdf_quality": 95,
+        "base_folder": "C:\\Users\\YourUsername\\Documents\\SheetMusic",
+        "catalog_dir": "C:\\Users\\YourUsername\\Documents\\SheetMusic"
+    },
+    "catalog": {
+        "instruments": [
+            "1st Alto Saxophone",
+            "2nd Alto Saxophone",
+            "1st Tenor Saxophone",
+            "2nd Tenor Saxophone",
+            "Baritone Saxophone",
+            "1st Bb Trumpet",
+            "2nd Bb Trumpet",
+            "3rd Bb Trumpet",
+            "4th Bb Trumpet",
+            "1st Trombone",
+            "2nd Trombone",
+            "3rd Trombone",
+            "Bass Trombone",
+            "Piano",
+            "Bass",
+            "Guitar",
+            "Drums"
+        ]
+    },
+    "ocr": {
+        "ocr_engine": "tesseract",
+        "tesseract_path": ""
+    }
+}

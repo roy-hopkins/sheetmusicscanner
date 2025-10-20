@@ -1851,7 +1851,7 @@ class SheetMusicScannerApp:
     def _update_catalog(self, metadata: dict):
         """
         Update the catalog file with new metadata.
-        Creates both markdown and CSV catalog files.
+        Uses a row-per-piece format with a comma-separated Parts column.
         
         Args:
             metadata: Metadata dictionary from LLM extraction
@@ -1872,39 +1872,20 @@ class SheetMusicScannerApp:
             # Ensure output directory exists
             os.makedirs(catalog_dir, exist_ok=True)
             
-            # Markdown catalog
+            # Extract metadata
+            title = metadata.get("title", "Unknown")
+            composer = metadata.get("composer", "")
+            arranger = metadata.get("arranger", "")
+            style = metadata.get("style", "")
+            instrument = metadata.get("instrument", "")
+            
+            # Update Markdown catalog
             md_catalog_path = os.path.join(catalog_dir, "catalog.md")
-            print(f"DEBUG: Markdown catalog path: {md_catalog_path}")
+            self._update_markdown_catalog(md_catalog_path, title, composer, arranger, style, instrument)
             
-            # Check if catalog exists
-            if os.path.exists(md_catalog_path):
-                # Append to existing catalog
-                with open(md_catalog_path, 'a', encoding='utf-8') as f:
-                    f.write("\n" + self.llm_extractor.format_catalog_entry_markdown(metadata))
-                print(f"DEBUG: Appended to existing markdown catalog")
-            else:
-                # Create new catalog with header
-                with open(md_catalog_path, 'w', encoding='utf-8') as f:
-                    f.write("# Sheet Music Catalog\n\n")
-                    f.write(self.llm_extractor.get_catalog_header_markdown() + "\n")
-                    f.write(self.llm_extractor.format_catalog_entry_markdown(metadata) + "\n")
-                print(f"DEBUG: Created new markdown catalog")
-            
-            # CSV catalog
+            # Update CSV catalog
             csv_catalog_path = os.path.join(catalog_dir, "catalog.csv")
-            print(f"DEBUG: CSV catalog path: {csv_catalog_path}")
-            
-            if os.path.exists(csv_catalog_path):
-                # Append to existing CSV
-                with open(csv_catalog_path, 'a', encoding='utf-8') as f:
-                    f.write("\n" + self.llm_extractor.format_catalog_entry_csv(metadata))
-                print(f"DEBUG: Appended to existing CSV catalog")
-            else:
-                # Create new CSV with header
-                with open(csv_catalog_path, 'w', encoding='utf-8') as f:
-                    f.write(self.llm_extractor.get_catalog_header_csv() + "\n")
-                    f.write(self.llm_extractor.format_catalog_entry_csv(metadata) + "\n")
-                print(f"DEBUG: Created new CSV catalog")
+            self._update_csv_catalog(csv_catalog_path, title, composer, arranger, style, instrument)
             
             print(f"✅ Catalog updated: {md_catalog_path}")
             
@@ -1914,6 +1895,119 @@ class SheetMusicScannerApp:
             traceback.print_exc()
             # Re-raise to make sure error is visible
             raise
+    
+    def _update_markdown_catalog(self, filepath, title, composer, arranger, style, instrument):
+        """Update markdown catalog with row-per-piece format and Parts column."""
+        # Read existing catalog if it exists
+        catalog_data = {}
+        
+        if os.path.exists(filepath):
+            with open(filepath, 'r', encoding='utf-8') as f:
+                lines = f.readlines()
+            
+            # Parse existing catalog (skip header and separator lines)
+            for line in lines:
+                if line.strip() and not line.startswith('#') and not line.startswith('|---') and line.startswith('|'):
+                    parts = [p.strip() for p in line.split('|')[1:-1]]  # Remove empty first/last elements
+                    if len(parts) >= 5 and parts[0] != "Title":  # Skip header row
+                        row_title = parts[0]
+                        catalog_data[row_title] = {
+                            "composer": parts[1],
+                            "arranger": parts[2],
+                            "style": parts[3],
+                            "parts": parts[4]
+                        }
+        
+        # Update or add entry for this title
+        if title not in catalog_data:
+            catalog_data[title] = {
+                "composer": composer,
+                "arranger": arranger,
+                "style": style,
+                "parts": instrument if instrument else ""
+            }
+        else:
+            # Add instrument to existing parts list if not already present
+            existing_parts = catalog_data[title]["parts"]
+            if instrument and instrument not in existing_parts:
+                if existing_parts:
+                    catalog_data[title]["parts"] = f"{existing_parts}, {instrument}"
+                else:
+                    catalog_data[title]["parts"] = instrument
+        
+        # Write updated catalog
+        with open(filepath, 'w', encoding='utf-8') as f:
+            f.write("# Sheet Music Catalog\n\n")
+            
+            # Header row
+            f.write("| Title | Composer | Arranger | Style | Parts |\n")
+            f.write("|-------|----------|----------|-------|-------|\n")
+            
+            # Data rows (sorted by title)
+            for title_key in sorted(catalog_data.keys()):
+                entry = catalog_data[title_key]
+                row = f"| {title_key} | {entry['composer']} | {entry['arranger']} | {entry['style']} | {entry['parts']} |"
+                f.write(row + "\n")
+        
+        print(f"DEBUG: Updated markdown catalog at {filepath}")
+    
+    def _update_csv_catalog(self, filepath, title, composer, arranger, style, instrument):
+        """Update CSV catalog with row-per-piece format and Parts column."""
+        import csv
+        
+        # Read existing catalog if it exists
+        catalog_data = {}
+        
+        if os.path.exists(filepath):
+            with open(filepath, 'r', encoding='utf-8', newline='') as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    row_title = row.get("Title", "")
+                    if row_title:
+                        catalog_data[row_title] = {
+                            "Composer": row.get("Composer", ""),
+                            "Arranger": row.get("Arranger", ""),
+                            "Style": row.get("Style", ""),
+                            "Parts": row.get("Parts", "")
+                        }
+        
+        # Update or add entry for this title
+        if title not in catalog_data:
+            catalog_data[title] = {
+                "Composer": composer,
+                "Arranger": arranger,
+                "Style": style,
+                "Parts": instrument if instrument else ""
+            }
+        else:
+            # Add instrument to existing parts list if not already present
+            existing_parts = catalog_data[title]["Parts"]
+            if instrument and instrument not in existing_parts:
+                if existing_parts:
+                    catalog_data[title]["Parts"] = f"{existing_parts}, {instrument}"
+                else:
+                    catalog_data[title]["Parts"] = instrument
+        
+        # Write updated catalog
+        with open(filepath, 'w', encoding='utf-8', newline='') as f:
+            fieldnames = ["Title", "Composer", "Arranger", "Style", "Parts"]
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            
+            writer.writeheader()
+            
+            # Data rows (sorted by title)
+            for title_key in sorted(catalog_data.keys()):
+                entry = catalog_data[title_key]
+                row = {
+                    "Title": title_key,
+                    "Composer": entry["Composer"],
+                    "Arranger": entry["Arranger"],
+                    "Style": entry["Style"],
+                    "Parts": entry["Parts"]
+                }
+                writer.writerow(row)
+        
+        print(f"DEBUG: Updated CSV catalog at {filepath}")
     
     def on_closing(self):
         """Handle application closing."""
