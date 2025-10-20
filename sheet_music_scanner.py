@@ -159,41 +159,57 @@ class SheetMusicScannerApp:
         self.preview_label = ttk.Label(camera_frame, text="Camera Preview", background="black")
         self.preview_label.pack(fill=tk.BOTH, expand=True)
         
-        # Bottom section - Latest page preview
-        latest_page_frame = ttk.LabelFrame(left_panel, text="📄 Latest Captured Page", padding=5)
-        latest_page_frame.pack(fill=tk.BOTH, expand=True, padx=5, pady=(2, 5))
+        # Bottom section - Page gallery (horizontal scrollable filmstrip)
+        # Height adjusted to show complete thumbnails with labels without pushing buttons off screen
+        gallery_frame = ttk.LabelFrame(left_panel, text="📄 Page Gallery (PDF Preview)", padding=5, height=240)
+        gallery_frame.pack(fill=tk.X, expand=False, padx=5, pady=(2, 3))
+        gallery_frame.pack_propagate(False)  # Prevent frame from shrinking to fit content
         
-        self.latest_page_label = ttk.Label(latest_page_frame, text="No pages captured yet", 
-                                          background="gray", foreground="white",
-                                          font=("Arial", 10))
-        self.latest_page_label.pack(fill=tk.BOTH, expand=True)
+        # Create canvas with horizontal scrollbar for gallery
+        self.gallery_canvas = tk.Canvas(gallery_frame, background="gray", highlightthickness=0)
+        gallery_scrollbar = ttk.Scrollbar(gallery_frame, orient=tk.HORIZONTAL, command=self.gallery_canvas.xview)
+        self.gallery_canvas.configure(xscrollcommand=gallery_scrollbar.set)
         
-        # Control buttons
-        control_frame = ttk.Frame(left_panel)
+        gallery_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
+        self.gallery_canvas.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        
+        # Create a frame inside the canvas to hold the page thumbnails
+        self.gallery_frame_inner = ttk.Frame(self.gallery_canvas)
+        self.gallery_canvas_window = self.gallery_canvas.create_window((0, 0), window=self.gallery_frame_inner, anchor=tk.NW)
+        
+        # Bind canvas resize to update scroll region
+        self.gallery_frame_inner.bind("<Configure>", self._on_gallery_configure)
+        self.gallery_canvas.bind("<Configure>", self._on_gallery_canvas_configure)
+        
+        # Store references to thumbnail images to prevent garbage collection
+        self.gallery_thumbnails = []
+        
+        # Control buttons (with internal padding for better text visibility)
+        control_frame = ttk.Frame(left_panel, padding=(5, 8, 5, 8))
         control_frame.pack(fill=tk.X, padx=5, pady=5)
         
         self.scan_button = ttk.Button(control_frame, text="Start Scanning", 
-                                      command=self.toggle_scanning)
+                                      command=self.toggle_scanning, padding=(5, 3))
         self.scan_button.pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Capture Page (Space)", 
-                  command=self.capture_page).pack(side=tk.LEFT, padx=2)
+                  command=self.capture_page, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Save PDF (Ctrl+S)", 
-                  command=self.save_pdf).pack(side=tk.LEFT, padx=2)
+                  command=self.save_pdf, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Clear All", 
-                  command=self.clear_all_pages).pack(side=tk.LEFT, padx=2)
+                  command=self.clear_all_pages, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Image Settings", 
-                  command=self.show_image_settings).pack(side=tk.LEFT, padx=2)
+                  command=self.show_image_settings, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="OCR Settings", 
-                  command=self.show_ocr_settings).pack(side=tk.LEFT, padx=2)
+                  command=self.show_ocr_settings, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
-        # Status label
+        # Status label (minimal padding to keep everything visible)
         self.status_label = ttk.Label(left_panel, text="Ready", relief=tk.SUNKEN)
-        self.status_label.pack(fill=tk.X, padx=5, pady=2)
+        self.status_label.pack(fill=tk.X, padx=5, pady=(2, 5))
         
         # Right panel - Page list
         right_panel = ttk.Frame(main_container)
@@ -329,11 +345,35 @@ class SheetMusicScannerApp:
             # Add edge detection overlay
             display_frame = self.processor.draw_preview_overlay(frame)
             
-            # Resize for display
-            display_height = 720
-            aspect = frame.shape[1] / frame.shape[0]
-            display_width = int(display_height * aspect)
-            display_frame = cv2.resize(display_frame, (display_width, display_height))
+            # Get available space from the camera_frame container (not the label which grows)
+            container_width = self.preview_label.master.winfo_width()
+            container_height = self.preview_label.master.winfo_height()
+            
+            # Subtract padding to get actual available space
+            available_width = container_width - 20  # Account for padding
+            available_height = container_height - 40  # Account for padding and title
+            
+            # Only resize if container has been rendered (width > 1)
+            if available_width > 1 and available_height > 1:
+                # Calculate scaling to fit within available space while maintaining aspect ratio
+                frame_height, frame_width = frame.shape[:2]
+                aspect = frame_width / frame_height
+                
+                # Scale to fit within available dimensions
+                if available_width / available_height > aspect:
+                    # Height is the limiting factor
+                    display_height = available_height
+                    display_width = int(display_height * aspect)
+                else:
+                    # Width is the limiting factor
+                    display_width = available_width
+                    display_height = int(display_width / aspect)
+                
+                # Ensure minimum size to avoid errors
+                display_width = max(100, display_width)
+                display_height = max(100, display_height)
+                
+                display_frame = cv2.resize(display_frame, (display_width, display_height))
             
             # Convert to PhotoImage
             display_frame = cv2.cvtColor(display_frame, cv2.COLOR_BGR2RGB)
@@ -418,7 +458,7 @@ class SheetMusicScannerApp:
                 
                 # Update UI
                 self.update_page_list()
-                self.update_latest_page_preview()  # Update the preview panel
+                self.update_page_gallery()  # Update the preview panel
                 self.status_label.config(text=f"Page captured! Total: {self.page_manager.get_page_count()}")
                 
                 # Check if this is the first page for metadata extraction
@@ -448,55 +488,100 @@ class SheetMusicScannerApp:
             self.page_listbox.insert(tk.END, f"Page {i + 1}")
         self.page_count_label.config(text=f"Pages: {self.page_manager.get_page_count()}")
     
-    def update_latest_page_preview(self):
-        """Update the preview panel with the latest captured page."""
+    def _on_gallery_configure(self, event):
+        """Update scroll region when gallery frame size changes."""
+        self.gallery_canvas.configure(scrollregion=self.gallery_canvas.bbox("all"))
+    
+    def _on_gallery_canvas_configure(self, event):
+        """Update the inner frame width when canvas is resized."""
+        # Make the inner frame fill the canvas width if it's smaller
+        canvas_width = event.width
+        self.gallery_canvas.itemconfig(self.gallery_canvas_window, width=canvas_width)
+    
+    def update_page_gallery(self):
+        """Update the gallery with thumbnails of all captured pages."""
+        # Clear existing thumbnails
+        for widget in self.gallery_frame_inner.winfo_children():
+            widget.destroy()
+        self.gallery_thumbnails = []
+        
         page_count = self.page_manager.get_page_count()
         
         if page_count == 0:
             # No pages captured yet
-            self.latest_page_label.config(image="", text="No pages captured yet",
-                                         background="gray", foreground="white")
-            return
-        
-        # Get the latest page (last one added)
-        latest_page = self.page_manager.get_page(page_count - 1)
-        
-        if latest_page is None:
+            no_pages_label = ttk.Label(self.gallery_frame_inner, text="No pages captured yet", 
+                                       font=("Arial", 10), foreground="white", background="gray")
+            no_pages_label.pack(pady=20)
             return
         
         try:
-            # Get the size of the preview label
-            self.latest_page_label.update_idletasks()
-            label_width = max(self.latest_page_label.winfo_width(), 100)
-            label_height = max(self.latest_page_label.winfo_height(), 100)
+            # Get the height available for thumbnails (canvas height minus some padding)
+            self.gallery_canvas.update_idletasks()
+            canvas_height = max(self.gallery_canvas.winfo_height() - 40, 100)
             
-            # Calculate scaling to fit the label while maintaining aspect ratio
-            img_height, img_width = latest_page.shape[:2]
-            scale_width = label_width / img_width
-            scale_height = label_height / img_height
-            scale = min(scale_width, scale_height) * 0.95  # 95% to add small margin
+            # Create thumbnails for each page
+            for i in range(page_count):
+                page = self.page_manager.get_page(i)
+                if page is None:
+                    continue
+                
+                # Create a frame for each thumbnail
+                thumb_frame = ttk.Frame(self.gallery_frame_inner, relief=tk.RAISED, borderwidth=2)
+                thumb_frame.pack(side=tk.LEFT, padx=5, pady=5)
+                
+                # Calculate thumbnail size to fit height
+                img_height, img_width = page.shape[:2]
+                scale = canvas_height / img_height
+                thumb_width = int(img_width * scale)
+                thumb_height = int(canvas_height)
+                
+                # Resize the image
+                resized = cv2.resize(page, (thumb_width, thumb_height), interpolation=cv2.INTER_AREA)
+                
+                # Convert BGR to RGB
+                rgb_image = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+                
+                # Convert to PIL Image and then to PhotoImage
+                pil_image = Image.fromarray(rgb_image)
+                photo = ImageTk.PhotoImage(pil_image)
+                
+                # Create label with image
+                img_label = ttk.Label(thumb_frame, image=photo, background="black")
+                img_label.pack()
+                
+                # Keep reference to prevent garbage collection
+                self.gallery_thumbnails.append(photo)
+                
+                # Add page number label below thumbnail
+                page_num_label = ttk.Label(thumb_frame, text=f"Page {i + 1}", 
+                                          font=("Arial", 8, "bold"), anchor=tk.CENTER)
+                page_num_label.pack()
+                
+                # Make thumbnail clickable to select in listbox
+                def make_click_handler(page_index):
+                    return lambda e: self._on_thumbnail_click(page_index)
+                
+                img_label.bind("<Button-1>", make_click_handler(i))
+                thumb_frame.bind("<Button-1>", make_click_handler(i))
             
-            new_width = int(img_width * scale)
-            new_height = int(img_height * scale)
+            # Update scroll region
+            self.gallery_frame_inner.update_idletasks()
+            self.gallery_canvas.configure(scrollregion=self.gallery_canvas.bbox("all"))
             
-            # Resize the image
-            resized = cv2.resize(latest_page, (new_width, new_height), interpolation=cv2.INTER_AREA)
-            
-            # Convert BGR to RGB
-            rgb_image = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
-            
-            # Convert to PIL Image and then to PhotoImage
-            pil_image = Image.fromarray(rgb_image)
-            photo = ImageTk.PhotoImage(pil_image)
-            
-            # Update the label
-            self.latest_page_label.config(image=photo, text="", background="black")
-            self.latest_page_label.image = photo  # Keep a reference to prevent garbage collection
+            # Auto-scroll to the end (latest page)
+            self.gallery_canvas.xview_moveto(1.0)
             
         except Exception as e:
-            print(f"Error updating latest page preview: {e}")
-            self.latest_page_label.config(image="", text=f"Page {page_count}",
-                                         background="gray", foreground="white")
+            print(f"Error updating page gallery: {e}")
+            error_label = ttk.Label(self.gallery_frame_inner, text="Error loading gallery", 
+                                   font=("Arial", 10), foreground="red")
+            error_label.pack(pady=20)
+    
+    def _on_thumbnail_click(self, page_index):
+        """Handle click on a thumbnail to select that page in the listbox."""
+        self.page_listbox.selection_clear(0, tk.END)
+        self.page_listbox.selection_set(page_index)
+        self.page_listbox.see(page_index)
     
     def delete_selected_page(self):
         """Delete the selected page."""
@@ -509,7 +594,7 @@ class SheetMusicScannerApp:
         if messagebox.askyesno("Confirm", f"Delete Page {index + 1}?"):
             self.page_manager.remove_page(index)
             self.update_page_list()
-            self.update_latest_page_preview()  # Update preview after deletion
+            self.update_page_gallery()  # Update preview after deletion
             self.status_label.config(text=f"Page {index + 1} deleted")
     
     def move_page_up(self):
@@ -522,7 +607,7 @@ class SheetMusicScannerApp:
         if index > 0:
             self.page_manager.move_page(index, index - 1)
             self.update_page_list()
-            self.update_latest_page_preview()  # Update preview after reordering
+            self.update_page_gallery()  # Update preview after reordering
             self.page_listbox.selection_set(index - 1)
     
     def move_page_down(self):
@@ -535,7 +620,7 @@ class SheetMusicScannerApp:
         if index < self.page_manager.get_page_count() - 1:
             self.page_manager.move_page(index, index + 1)
             self.update_page_list()
-            self.update_latest_page_preview()  # Update preview after reordering
+            self.update_page_gallery()  # Update preview after reordering
             self.page_listbox.selection_set(index + 1)
     
     def preview_selected_page(self):
@@ -577,7 +662,7 @@ class SheetMusicScannerApp:
         if messagebox.askyesno("Confirm", "Clear all pages?"):
             self.page_manager.clear_all()
             self.update_page_list()
-            self.update_latest_page_preview()  # Update preview after clearing all
+            self.update_page_gallery()  # Update preview after clearing all
             self.status_label.config(text="All pages cleared")
     
     def show_image_settings(self):
