@@ -7,6 +7,7 @@ from tkinter import ttk, messagebox, simpledialog, filedialog
 import cv2
 import json
 import os
+import gc
 from PIL import Image, ImageTk
 import numpy as np
 
@@ -95,6 +96,10 @@ class SheetMusicScannerApp:
         self.edge_detection_threshold = 30.0  # Mean pixel difference threshold
         self.dragging_corner = None  # Index of corner being dragged
         self.corner_radius = 15  # Radius for corner hit detection
+        
+        # Memory management - periodic garbage collection
+        self._frame_count = 0
+        self._gc_interval = 150  # Run garbage collection every 150 frames (~5 seconds at 30 FPS) - more aggressive
         
         # Window resize handling - pause preview updates during resize
         self._resize_pause_until = 0  # Timestamp when resize pause ends
@@ -401,6 +406,9 @@ class SheetMusicScannerApp:
     
     def force_edge_detection(self):
         """Force edge detection to update on current frame."""
+        # Clean up old detection frame to free memory
+        if self.last_detection_frame is not None:
+            del self.last_detection_frame
         self.last_detection_frame = None
         self.detected_corners = None
         self.status_label.config(text="Edge detection refreshed")
@@ -418,20 +426,23 @@ class SheetMusicScannerApp:
         if self.last_detection_frame is None:
             return True
         
-        # Resize both frames to same size for comparison
-        h, w = frame.shape[:2]
-        last_h, last_w = self.last_detection_frame.shape[:2]
+        # Convert current frame to grayscale and downsample
+        gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        h, w = gray_frame.shape
+        small_gray = cv2.resize(gray_frame, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
         
-        if (h, w) != (last_h, last_w):
+        # Check size compatibility (should match since we control both)
+        if small_gray.shape != self.last_detection_frame.shape:
             return True
         
-        # Convert to grayscale for comparison
-        gray1 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        gray2 = cv2.cvtColor(self.last_detection_frame, cv2.COLOR_BGR2GRAY)
-        
         # Calculate mean absolute difference
-        diff = cv2.absdiff(gray1, gray2)
+        diff = cv2.absdiff(small_gray, self.last_detection_frame)
         mean_diff = np.mean(diff)
+        
+        # Clean up temporary arrays to prevent memory buildup
+        del diff
+        del small_gray
+        del gray_frame
         
         return mean_diff > self.edge_detection_threshold
     
@@ -523,6 +534,7 @@ class SheetMusicScannerApp:
         Returns:
             Image with overlay
         """
+        # Create overlay - reuse input array when possible to reduce allocations
         overlay = image.copy()
         
         if self.detected_corners is not None:
@@ -597,14 +609,15 @@ class SheetMusicScannerApp:
             # Clear the preview image to allow panes to resize
             self.preview_label.configure(image='')
             self.preview_label.imgtk = None
-            # Skip this frame, but schedule next update
+            # Skip this frame, but schedule next update - DON'T DUPLICATE SCHEDULING!
             self.root.after(33, self.update_preview)
-            return
+            return  # CRITICAL: return here to prevent double scheduling at end
         
         ret, frame = self.camera.read_frame()
         
         if ret and frame is not None:
-            self.current_frame = frame.copy()
+            # Don't copy the entire frame - just reference it
+            self.current_frame = frame
             
             # Check if we need to re-detect edges
             if self.frame_changed_significantly(frame):
@@ -612,7 +625,21 @@ class SheetMusicScannerApp:
                 success, corners = self.processor.detect_edges(frame)
                 if success and corners is not None:
                     self.detected_corners = corners
-                    self.last_detection_frame = frame.copy()
+                    # Store only a small grayscale version for comparison, not full color frame
+                    # This prevents memory leak from storing large frames
+                    gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                    # Downsample for efficiency (we only need it for frame comparison)
+                    h, w = gray_frame.shape
+                    small_gray = cv2.resize(gray_frame, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+                    
+                    # Clean up old detection frame
+                    if self.last_detection_frame is not None:
+                        del self.last_detection_frame
+                    
+                    self.last_detection_frame = small_gray
+                    
+                    # Clean up temporary arrays
+                    del gray_frame
                 else:
                     # Detection failed - clear corners
                     self.detected_corners = None
@@ -631,7 +658,7 @@ class SheetMusicScannerApp:
             # Only resize if container has been rendered (width > 1)
             if available_width > 1 and available_height > 1:
                 # Calculate scaling to fit within available space while maintaining aspect ratio
-                frame_height, frame_width = frame.shape[:2]
+                frame_height, frame_width = display_frame.shape[:2]
                 aspect = frame_width / frame_height
                 
                 # Scale to fit within available dimensions
@@ -651,13 +678,40 @@ class SheetMusicScannerApp:
                 display_frame = cv2.resize(display_frame, (display_width, display_height))
             
             # Convert to PhotoImage
-            display_frame = cv2.cvtColor(display_frame, cv2.COLOR_BGR2RGB)
-            img = Image.fromarray(display_frame)
+            display_frame_rgb = cv2.cvtColor(display_frame, cv2.COLOR_BGR2RGB)
+            # Delete the BGR display frame immediately after conversion
+            del display_frame
+            
+            img = Image.fromarray(display_frame_rgb)
+            # Delete the numpy array immediately after PIL Image creation
+            del display_frame_rgb
+            
             imgtk = ImageTk.PhotoImage(image=img)
+            
+            # Clean up old image references to prevent memory leak
+            if hasattr(self.preview_label, 'imgtk') and self.preview_label.imgtk is not None:
+                old_imgtk = self.preview_label.imgtk
+                # Clear the reference first
+                self.preview_label.imgtk = None
+                # Delete the old PhotoImage object
+                try:
+                    del old_imgtk
+                except:
+                    pass
             
             # Update label - keep reference to prevent garbage collection
             self.preview_label.imgtk = imgtk
             self.preview_label.configure(image=imgtk)
+            
+            # Explicitly delete the PIL image to free memory
+            del img
+        
+        # Periodic garbage collection to prevent memory buildup
+        self._frame_count += 1
+        if self._frame_count >= self._gc_interval:
+            self._frame_count = 0
+            # Force garbage collection to free accumulated memory
+            gc.collect()
         
         # Schedule next update (30 FPS = ~33ms delay)
         if self.is_scanning:
@@ -711,10 +765,13 @@ class SheetMusicScannerApp:
         self.status_label.config(text="Processing page...")
         
         try:
+            # Make a copy of the current frame for processing (camera buffer gets reused)
+            frame_copy = self.current_frame.copy()
+            
             # Process the image using cached corners
             img_config = self.config.get("image_processing", {})
             success, processed, visualization = self.processor.process_image_with_corners(
-                self.current_frame,
+                frame_copy,
                 self.detected_corners,
                 target_width=img_config.get("target_width", 2480),
                 target_height=img_config.get("target_height", 3508),
@@ -730,6 +787,9 @@ class SheetMusicScannerApp:
                 convert_to_monochrome=img_config.get("convert_to_monochrome", False),
                 monochrome_threshold=img_config.get("monochrome_threshold", 200)
             )
+            
+            # Clean up frame copy
+            del frame_copy
             
             if success and processed is not None:
                 # Add to page manager
@@ -941,9 +1001,17 @@ class SheetMusicScannerApp:
             return
         
         if messagebox.askyesno("Confirm", "Clear all pages?"):
+            # Clear thumbnails first to free memory
+            self.gallery_thumbnails.clear()
+            
+            # Clear page data
             self.page_manager.clear_all()
             self.update_page_list()
             self.update_page_gallery()  # Update preview after clearing all
+            
+            # Force garbage collection after clearing large amounts of data
+            gc.collect()
+            
             self.status_label.config(text="All pages cleared")
     
     def show_image_settings(self):
@@ -2218,6 +2286,22 @@ class SheetMusicScannerApp:
         """Handle application closing."""
         if self.is_scanning:
             self.camera.release()
+        
+        # Clean up image references to free memory
+        if hasattr(self, 'preview_label') and hasattr(self.preview_label, 'imgtk'):
+            self.preview_label.imgtk = None
+        
+        if hasattr(self, 'last_detection_frame') and self.last_detection_frame is not None:
+            del self.last_detection_frame
+            self.last_detection_frame = None
+        
+        if hasattr(self, 'current_frame') and self.current_frame is not None:
+            del self.current_frame
+            self.current_frame = None
+        
+        # Clear gallery thumbnails
+        if hasattr(self, 'gallery_thumbnails'):
+            self.gallery_thumbnails.clear()
         
         # Clean up temporary files
         self.page_manager.cleanup_temp()
