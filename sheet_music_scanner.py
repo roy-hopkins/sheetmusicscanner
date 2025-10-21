@@ -89,6 +89,13 @@ class SheetMusicScannerApp:
         self.current_frame = None
         self.preview_mode = True
         
+        # Edge detection state - only update when frame changes significantly
+        self.detected_corners = None
+        self.last_detection_frame = None
+        self.edge_detection_threshold = 30.0  # Mean pixel difference threshold
+        self.dragging_corner = None  # Index of corner being dragged
+        self.corner_radius = 15  # Radius for corner hit detection
+        
         # Window resize handling - pause preview updates during resize
         self._resize_pause_until = 0  # Timestamp when resize pause ends
         self._last_window_size = (0, 0)
@@ -97,10 +104,10 @@ class SheetMusicScannerApp:
         self.create_ui()
         
         # Bind keyboard shortcuts
-        self.root.bind('<space>', lambda e: self.capture_page())
-        self.root.bind('<Escape>', lambda e: self.toggle_scanning())
+        self.root.bind('<Control-c>', lambda e: self.capture_page())
+        self.root.bind('<Control-t>', lambda e: self.toggle_scanning())
         self.root.bind('<Control-s>', lambda e: self.save_and_clear_pdf())
-        self.root.bind('<Delete>', lambda e: self.delete_selected_page())
+        self.root.bind('<Control-d>', lambda e: self.delete_selected_page())
         
         # Bind window resize event to pause preview updates
         self.root.bind('<Configure>', self._on_window_resize)
@@ -171,6 +178,11 @@ class SheetMusicScannerApp:
         self.preview_label = ttk.Label(camera_frame, text="Camera Preview", background="black")
         self.preview_label.pack(fill=tk.BOTH, expand=True)
         
+        # Bind mouse events for corner dragging
+        self.preview_label.bind("<Button-1>", self.on_preview_click)
+        self.preview_label.bind("<B1-Motion>", self.on_preview_drag)
+        self.preview_label.bind("<ButtonRelease-1>", self.on_preview_release)
+        
         # Bottom section - Page gallery (horizontal scrollable filmstrip)
         # Height adjusted to show complete thumbnails with labels without pushing buttons off screen
         gallery_frame = ttk.LabelFrame(left_panel, text="📄 Page Gallery (PDF Preview)", padding=5, height=240)
@@ -202,14 +214,17 @@ class SheetMusicScannerApp:
         
         # Removed "Start Scanning" button - scanning starts automatically
         
-        ttk.Button(control_frame, text="Capture Page (Space)", 
+        ttk.Button(control_frame, text="Capture Page (Ctrl+C)", 
                   command=self.capture_page, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Save and Clear (Ctrl+S)", 
                   command=self.save_and_clear_pdf, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
-        ttk.Button(control_frame, text="Save PDF", 
+        ttk.Button(control_frame, text="Save", 
                   command=self.save_pdf, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
+        
+        ttk.Button(control_frame, text="Refresh Edges", 
+                  command=self.force_edge_detection, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Clear All", 
                   command=self.clear_all_pages, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
@@ -251,7 +266,7 @@ class SheetMusicScannerApp:
         page_btn_frame = ttk.Frame(right_panel)
         page_btn_frame.pack(fill=tk.X, padx=5, pady=5)
         
-        ttk.Button(page_btn_frame, text="Delete (Del)", 
+        ttk.Button(page_btn_frame, text="Delete (Ctrl-D)", 
                   command=self.delete_selected_page).pack(fill=tk.X, pady=2)
         
         ttk.Button(page_btn_frame, text="Move Up", 
@@ -377,12 +392,185 @@ class SheetMusicScannerApp:
                     self._resize_pause_until = time.time() + 1.0
     
     def toggle_scanning(self):
-        """Stop scanning mode (called by Esc key)."""
+        """Stop scanning mode (called by Ctrl+T key)."""
         if self.is_scanning:
             # Stop scanning
             self.is_scanning = False
             self.camera.release()
             self.status_label.config(text="Scanning stopped - close window to exit")
+    
+    def force_edge_detection(self):
+        """Force edge detection to update on current frame."""
+        self.last_detection_frame = None
+        self.detected_corners = None
+        self.status_label.config(text="Edge detection refreshed")
+    
+    def frame_changed_significantly(self, frame):
+        """
+        Check if the current frame differs significantly from the last detection frame.
+        
+        Args:
+            frame: Current camera frame
+            
+        Returns:
+            bool: True if frame changed significantly
+        """
+        if self.last_detection_frame is None:
+            return True
+        
+        # Resize both frames to same size for comparison
+        h, w = frame.shape[:2]
+        last_h, last_w = self.last_detection_frame.shape[:2]
+        
+        if (h, w) != (last_h, last_w):
+            return True
+        
+        # Convert to grayscale for comparison
+        gray1 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray2 = cv2.cvtColor(self.last_detection_frame, cv2.COLOR_BGR2GRAY)
+        
+        # Calculate mean absolute difference
+        diff = cv2.absdiff(gray1, gray2)
+        mean_diff = np.mean(diff)
+        
+        return mean_diff > self.edge_detection_threshold
+    
+    def on_preview_click(self, event):
+        """Handle mouse click on preview - check if clicking on a corner."""
+        if self.detected_corners is None:
+            return
+        
+        # Get click position in preview coordinates
+        click_x = event.x
+        click_y = event.y
+        
+        # Get scaling factor from frame to preview
+        if not hasattr(self.preview_label, 'imgtk') or self.preview_label.imgtk is None:
+            return
+        
+        preview_width = self.preview_label.imgtk.width()
+        preview_height = self.preview_label.imgtk.height()
+        
+        if self.current_frame is None:
+            return
+        
+        frame_height, frame_width = self.current_frame.shape[:2]
+        
+        scale_x = frame_width / preview_width
+        scale_y = frame_height / preview_height
+        
+        # Check if click is near any corner
+        scaled_radius = self.corner_radius * max(scale_x, scale_y)
+        
+        for i, corner in enumerate(self.detected_corners):
+            # Convert corner to preview coordinates
+            corner_preview_x = corner[0] / scale_x
+            corner_preview_y = corner[1] / scale_y
+            
+            # Check distance
+            dist = np.sqrt((click_x - corner_preview_x)**2 + (click_y - corner_preview_y)**2)
+            
+            if dist < self.corner_radius:
+                self.dragging_corner = i
+                return
+    
+    def on_preview_drag(self, event):
+        """Handle mouse drag - move the corner being dragged."""
+        if self.dragging_corner is None or self.detected_corners is None:
+            return
+        
+        # Get drag position
+        drag_x = event.x
+        drag_y = event.y
+        
+        # Get scaling factor
+        if not hasattr(self.preview_label, 'imgtk') or self.preview_label.imgtk is None:
+            return
+        
+        preview_width = self.preview_label.imgtk.width()
+        preview_height = self.preview_label.imgtk.height()
+        
+        if self.current_frame is None:
+            return
+        
+        frame_height, frame_width = self.current_frame.shape[:2]
+        
+        scale_x = frame_width / preview_width
+        scale_y = frame_height / preview_height
+        
+        # Convert to frame coordinates
+        frame_x = drag_x * scale_x
+        frame_y = drag_y * scale_y
+        
+        # Clamp to frame bounds
+        frame_x = max(0, min(frame_width - 1, frame_x))
+        frame_y = max(0, min(frame_height - 1, frame_y))
+        
+        # Update corner position
+        self.detected_corners[self.dragging_corner] = np.array([frame_x, frame_y], dtype=np.float32)
+    
+    def on_preview_release(self, event):
+        """Handle mouse release - stop dragging."""
+        self.dragging_corner = None
+    
+    def draw_cached_overlay(self, image: np.ndarray) -> np.ndarray:
+        """
+        Draw preview overlay using cached corner detection.
+        
+        Args:
+            image: Input image
+            
+        Returns:
+            Image with overlay
+        """
+        overlay = image.copy()
+        
+        if self.detected_corners is not None:
+            # Draw detected page outline in green
+            corners_int = self.detected_corners.astype(np.int32).reshape(-1, 1, 2)
+            cv2.drawContours(overlay, [corners_int], -1, (0, 255, 0), 3)
+            
+            # Draw corners as circles - highlight dragging corner differently
+            for i, corner in enumerate(self.detected_corners):
+                corner_int = tuple(corner.astype(int))
+                if i == self.dragging_corner:
+                    # Dragging corner - larger, yellow
+                    cv2.circle(overlay, corner_int, 12, (0, 255, 255), -1)
+                else:
+                    # Normal corner - red
+                    cv2.circle(overlay, corner_int, 8, (0, 0, 255), -1)
+            
+            # Check if landscape and add rotation indicator
+            is_landscape_page = self.processor.is_landscape(self.detected_corners)
+            if is_landscape_page:
+                # Add rotation indicator text
+                cv2.putText(overlay, "Page Detected (LANDSCAPE - will auto-rotate) - Press SPACE", 
+                           (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                
+                # Draw rotation arrow indicator
+                rect = self.processor.order_points(self.detected_corners.astype(np.float32))
+                center_x = int(np.mean(rect[:, 0]))
+                center_y = int(np.mean(rect[:, 1]))
+                
+                # Draw circular arrow to indicate rotation
+                cv2.ellipse(overlay, (center_x, center_y), (40, 40), 0, 0, 270, (255, 255, 0), 3)
+                # Draw arrowhead
+                arrow_tip = (center_x, center_y - 40)
+                cv2.arrowedLine(overlay, (center_x - 10, center_y - 35), arrow_tip, (255, 255, 0), 3, tipLength=0.5)
+            else:
+                # Add "Page Detected" text
+                cv2.putText(overlay, "Page Detected (PORTRAIT) - Press SPACE to capture", 
+                           (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+            
+            # Add instruction for corner adjustment
+            cv2.putText(overlay, "Drag corners to adjust", 
+                       (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        else:
+            # No page detected
+            cv2.putText(overlay, "No page detected - Adjust positioning or click 'Refresh Edges'", 
+                       (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+        
+        return overlay
     
     def start_scanning(self):
         """Start scanning mode automatically."""
@@ -418,8 +606,19 @@ class SheetMusicScannerApp:
         if ret and frame is not None:
             self.current_frame = frame.copy()
             
-            # Add edge detection overlay
-            display_frame = self.processor.draw_preview_overlay(frame)
+            # Check if we need to re-detect edges
+            if self.frame_changed_significantly(frame):
+                # Frame changed significantly - re-detect edges
+                success, corners = self.processor.detect_edges(frame)
+                if success and corners is not None:
+                    self.detected_corners = corners
+                    self.last_detection_frame = frame.copy()
+                else:
+                    # Detection failed - clear corners
+                    self.detected_corners = None
+            
+            # Draw overlay using cached corners
+            display_frame = self.draw_cached_overlay(frame)
             
             # Get available space from the camera_frame container (not the label which grows)
             container_width = self.preview_label.master.winfo_width()
@@ -470,6 +669,11 @@ class SheetMusicScannerApp:
             messagebox.showwarning("Warning", "Please start scanning first")
             return
         
+        # Check if we have detected corners
+        if self.detected_corners is None:
+            messagebox.showwarning("Warning", "No page detected. Please adjust positioning or click 'Refresh Edges'")
+            return
+        
         # Create processing dialog
         progress_window = tk.Toplevel(self.root)
         progress_window.title("Processing...")
@@ -493,7 +697,7 @@ class SheetMusicScannerApp:
         message_label.pack(pady=(10, 5))
         
         # Details label
-        detail_label = ttk.Label(frame, text="Detecting edges and enhancing image...", 
+        detail_label = ttk.Label(frame, text="Enhancing image...", 
                                 font=("Arial", 9), justify=tk.CENTER)
         detail_label.pack(pady=(0, 10))
         
@@ -507,10 +711,11 @@ class SheetMusicScannerApp:
         self.status_label.config(text="Processing page...")
         
         try:
-            # Process the image
+            # Process the image using cached corners
             img_config = self.config.get("image_processing", {})
-            success, processed, visualization = self.processor.process_image(
+            success, processed, visualization = self.processor.process_image_with_corners(
                 self.current_frame,
+                self.detected_corners,
                 target_width=img_config.get("target_width", 2480),
                 target_height=img_config.get("target_height", 3508),
                 apply_adaptive_threshold=img_config.get("apply_adaptive_threshold", False),

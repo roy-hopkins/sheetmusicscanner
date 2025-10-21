@@ -1028,6 +1028,78 @@ class ImageProcessor:
         
         return True, enhanced, vis_image
     
+    def process_image_with_corners(self, 
+                     image: np.ndarray,
+                     corners: np.ndarray,
+                     target_width: int = 2480,
+                     target_height: int = 3508,
+                     apply_adaptive_threshold: bool = False,
+                     enhance_contrast: bool = True,
+                     contrast_method: str = "clahe",
+                     auto_rotate: bool = True,
+                     denoise_strength: int = 5,
+                     contrast_clip_limit: float = 2.0,
+                     white_balance: bool = True,
+                     brightness_adjustment: int = 0,
+                     sharpness: int = 0,
+                     convert_to_monochrome: bool = False,
+                     monochrome_threshold: int = 200,
+                     whiten_background: int = 0) -> Tuple[bool, Optional[np.ndarray], Optional[np.ndarray]]:
+        """
+        Complete processing pipeline using pre-detected corners.
+        
+        Args:
+            image: Input image
+            corners: Pre-detected corners (4x2 array)
+            target_width: Target width for output
+            target_height: Target height for output
+            apply_adaptive_threshold: Whether to apply adaptive thresholding
+            enhance_contrast: Whether to enhance contrast
+            contrast_method: Method for contrast ("clahe", "simple", "histogram")
+            auto_rotate: Whether to automatically rotate landscape pages to portrait
+            denoise_strength: Strength of denoising (0-20)
+            contrast_clip_limit: CLAHE clip limit for contrast (1.0-4.0)
+            white_balance: Whether to apply white balance correction
+            brightness_adjustment: Brightness adjustment (-100 to +100)
+            sharpness: Sharpening strength (0-10)
+            convert_to_monochrome: Whether to convert to pure black & white
+            monochrome_threshold: Threshold for monochrome conversion (0-255)
+            whiten_background: Background whitening intensity (0-100, removes brown/yellow tint)
+            
+        Returns:
+            Tuple of (success, processed_image, detected_corners_visualization)
+        """
+        if corners is None or len(corners) != 4:
+            return False, None, None
+        
+        # Create visualization of detected corners
+        vis_image = image.copy()
+        corners_int = corners.astype(np.int32).reshape(-1, 1, 2)
+        cv2.drawContours(vis_image, [corners_int], -1, (0, 255, 0), 3)
+        for corner in corners:
+            cv2.circle(vis_image, tuple(corner.astype(int)), 10, (0, 0, 255), -1)
+        
+        # Apply perspective transformation with auto-rotation
+        warped = self.apply_perspective_transform(image, corners, target_width, target_height, auto_rotate)
+        
+        # Enhance the image with all processing options
+        enhanced = self.enhance_image(
+            warped, 
+            apply_adaptive_threshold=apply_adaptive_threshold,
+            enhance_contrast=enhance_contrast,
+            contrast_method=contrast_method,
+            denoise_strength=denoise_strength,
+            contrast_clip_limit=contrast_clip_limit,
+            white_balance=white_balance,
+            brightness_adjustment=brightness_adjustment,
+            sharpness=sharpness,
+            convert_to_monochrome=convert_to_monochrome,
+            monochrome_threshold=monochrome_threshold,
+            whiten_background=whiten_background
+        )
+        
+        return True, enhanced, vis_image
+    
     def draw_preview_overlay(self, image: np.ndarray) -> np.ndarray:
         """
         Draw a preview overlay showing detected edges in real-time.
