@@ -228,7 +228,15 @@ information that might improve accuracy.
 RULES:
 1. For title: Look for the main song/piece title
 2. For composer: Look for "by [Name]", "music by [Name]", "composed by [Name]", etc.
+   Sometimes the names in the OCR text are in the wrong order so it is easy to get the
+   arranger, lyricist, etc. confused with the composer so please use your knowledge of
+   composers and arrangers for the piece with the given title to determine the most likely
+   list of composers.
 3. For arranger: Look for "arr. by [Name]", "arranged by [Name]", "arranger: [Name]", etc.
+    Sometimes the names in the OCR text are in the wrong order so it is easy to get the
+   composer, lyricist, etc. confused with the arranger so please use your knowledge of
+   composers and arrangers for the piece with the given title to determine the most likely
+   arranger.
 4. For instrument: IMPORTANT - Include the part number if specified! Look for patterns like:
    - "1st Alto Saxophone" (not just "Alto Saxophone")
    - "2nd Bb Trumpet" (not just "Bb Trumpet")
@@ -238,7 +246,12 @@ RULES:
    - Common patterns: "1st", "2nd", "3rd", "4th", "First", "Second", "Third", "Fourth", "I", "II", "III", "IV"
    - Examples: "1st Alto Sax", "2nd Bb Trumpet", "3rd Trombone", "4th Horn", "Alto Saxophone 1", "Trumpet 2"
    Regardless of the part number style in the original, create the output as "1st", "2nd", "3rd", etc.
-5. For style: Infer from tempo markings, time signatures, or explicit labels like "Cha Cha", "Swing", "Waltz", etc.
+   Please use your knowledge of instrument pitches to correct any errors in the instrument names. For example,
+   there is no "B Clarinet" but there is a "Bb Clarinet". This would indicate the OCR missed a character,
+   probably due to the font style. The instrument name should not be all in capital letters. For example,
+   BASS should be changed to Bass
+5. For style: Infer from the title, composer and arranger. Use your own knowledge or the web to determine the style. This could be something
+   like "cha cha", "tango", "quickstep" or something more generic like "swing"
 6. Use "Unknown" for any field you cannot determine with reasonable confidence
 7. For confidence: "high" if you found 3+ fields clearly, "medium" if 2 fields, "low" if 1 or fewer
 8. Return ONLY the JSON object, no additional text

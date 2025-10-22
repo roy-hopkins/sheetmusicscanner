@@ -109,7 +109,7 @@ class SheetMusicScannerApp:
         self.create_ui()
         
         # Bind keyboard shortcuts
-        self.root.bind('<Control-c>', lambda e: self.capture_page())
+        self.root.bind('<Control-p>', lambda e: self.capture_page())
         self.root.bind('<Control-t>', lambda e: self.toggle_scanning())
         self.root.bind('<Control-s>', lambda e: self.save_and_clear_pdf())
         self.root.bind('<Control-d>', lambda e: self.delete_selected_page())
@@ -219,7 +219,7 @@ class SheetMusicScannerApp:
         
         # Removed "Start Scanning" button - scanning starts automatically
         
-        ttk.Button(control_frame, text="Capture Page (Ctrl+C)", 
+        ttk.Button(control_frame, text="Capture Page (Ctrl+P)", 
                   command=self.capture_page, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Save and Clear (Ctrl+S)", 
@@ -965,7 +965,7 @@ class SheetMusicScannerApp:
             self.page_listbox.selection_set(index + 1)
     
     def preview_selected_page(self):
-        """Preview the selected page in a new window."""
+        """Preview the selected page in a new window with zoom and pan."""
         selection = self.page_listbox.curselection()
         if not selection:
             messagebox.showwarning("Warning", "Please select a page to preview")
@@ -977,23 +977,147 @@ class SheetMusicScannerApp:
         if image is not None:
             # Create preview window
             preview_window = tk.Toplevel(self.root)
-            preview_window.title(f"Page {index + 1} Preview")
+            preview_window.title(f"Page {index + 1} Preview - Scroll to Zoom, Drag to Pan")
+            preview_window.geometry("1000x800")
             
-            # Resize for display
-            max_height = 800
-            aspect = image.shape[1] / image.shape[0]
-            display_height = min(max_height, image.shape[0])
-            display_width = int(display_height * aspect)
-            display_image = cv2.resize(image, (display_width, display_height))
+            # Create a frame for the canvas and scrollbars
+            frame = ttk.Frame(preview_window)
+            frame.pack(fill=tk.BOTH, expand=True)
             
-            # Convert and display
-            display_image = cv2.cvtColor(display_image, cv2.COLOR_BGR2RGB)
-            img = Image.fromarray(display_image)
-            imgtk = ImageTk.PhotoImage(image=img)
+            # Create canvas with scrollbars
+            canvas = tk.Canvas(frame, bg='gray')
+            h_scrollbar = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=canvas.xview)
+            v_scrollbar = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=canvas.yview)
+            canvas.configure(xscrollcommand=h_scrollbar.set, yscrollcommand=v_scrollbar.set)
             
-            label = ttk.Label(preview_window, image=imgtk)
-            label.image = imgtk
-            label.pack()
+            # Pack scrollbars and canvas
+            h_scrollbar.pack(side=tk.BOTTOM, fill=tk.X)
+            v_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+            canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            
+            # Store zoom and pan state
+            preview_state = {
+                'image': image,
+                'zoom': 1.0,
+                'min_zoom': 0.1,
+                'max_zoom': 5.0,
+                'canvas': canvas,
+                'canvas_image': None,
+                'photo': None,
+                'drag_start_x': 0,
+                'drag_start_y': 0,
+                'dragging': False
+            }
+            
+            def update_image():
+                """Update the displayed image based on current zoom."""
+                img = preview_state['image']
+                zoom = preview_state['zoom']
+                
+                # Calculate new size
+                new_width = int(img.shape[1] * zoom)
+                new_height = int(img.shape[0] * zoom)
+                
+                # Resize image
+                if zoom != 1.0:
+                    resized = cv2.resize(img, (new_width, new_height), 
+                                       interpolation=cv2.INTER_LINEAR if zoom > 1 else cv2.INTER_AREA)
+                else:
+                    resized = img
+                
+                # Convert to PhotoImage
+                rgb_image = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+                pil_image = Image.fromarray(rgb_image)
+                photo = ImageTk.PhotoImage(pil_image)
+                
+                # Update canvas
+                canvas = preview_state['canvas']
+                if preview_state['canvas_image'] is None:
+                    preview_state['canvas_image'] = canvas.create_image(0, 0, anchor=tk.NW, image=photo)
+                else:
+                    canvas.itemconfig(preview_state['canvas_image'], image=photo)
+                
+                # Keep reference to prevent garbage collection
+                preview_state['photo'] = photo
+                
+                # Update scroll region
+                canvas.configure(scrollregion=(0, 0, new_width, new_height))
+                
+                # Update title with zoom level
+                preview_window.title(f"Page {index + 1} Preview - Zoom: {zoom:.1f}x (Scroll to Zoom, Drag to Pan)")
+                
+                # Clean up temporary images
+                del resized
+                del rgb_image
+                del pil_image
+            
+            def on_mouse_wheel(event):
+                """Handle mouse wheel for zooming."""
+                # Get mouse position relative to canvas
+                canvas_x = canvas.canvasx(event.x)
+                canvas_y = canvas.canvasy(event.y)
+                
+                # Calculate zoom factor
+                old_zoom = preview_state['zoom']
+                if event.delta > 0:
+                    preview_state['zoom'] = min(preview_state['zoom'] * 1.2, preview_state['max_zoom'])
+                else:
+                    preview_state['zoom'] = max(preview_state['zoom'] / 1.2, preview_state['min_zoom'])
+                
+                # Update image
+                update_image()
+                
+                # Adjust scroll position to zoom towards mouse cursor
+                zoom_factor = preview_state['zoom'] / old_zoom
+                new_x = canvas_x * zoom_factor
+                new_y = canvas_y * zoom_factor
+                
+                # Update scroll position
+                canvas.xview_moveto((new_x - event.x) / (preview_state['image'].shape[1] * preview_state['zoom']))
+                canvas.yview_moveto((new_y - event.y) / (preview_state['image'].shape[0] * preview_state['zoom']))
+            
+            def on_mouse_press(event):
+                """Start dragging."""
+                canvas.scan_mark(event.x, event.y)
+                preview_state['dragging'] = True
+                canvas.configure(cursor="fleur")
+            
+            def on_mouse_drag(event):
+                """Handle dragging to pan."""
+                if preview_state['dragging']:
+                    canvas.scan_dragto(event.x, event.y, gain=1)
+            
+            def on_mouse_release(event):
+                """Stop dragging."""
+                preview_state['dragging'] = False
+                canvas.configure(cursor="")
+            
+            def on_double_click(event):
+                """Reset zoom to 100%."""
+                preview_state['zoom'] = 1.0
+                update_image()
+            
+            # Bind events
+            canvas.bind("<MouseWheel>", on_mouse_wheel)
+            canvas.bind("<Button-1>", on_mouse_press)
+            canvas.bind("<B1-Motion>", on_mouse_drag)
+            canvas.bind("<ButtonRelease-1>", on_mouse_release)
+            canvas.bind("<Double-Button-1>", on_double_click)
+            
+            # Add instruction label at the bottom
+            instruction_frame = ttk.Frame(preview_window)
+            instruction_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=5, pady=5)
+            
+            ttk.Label(instruction_frame, text="🔍 Scroll to Zoom  •  Drag to Pan  •  Double-Click to Reset", 
+                     font=("Arial", 9)).pack()
+            
+            # Initial display
+            update_image()
+            
+            # Center the view
+            canvas.update_idletasks()
+            canvas.xview_moveto(0.25)
+            canvas.yview_moveto(0.25)
     
     def clear_all_pages(self):
         """Clear all captured pages."""
