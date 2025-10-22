@@ -6,10 +6,10 @@
 - Edge detection now only runs when the camera image changes significantly (mean pixel difference > 30)
 - Once edges are detected, they stay locked in place until:
   - The camera moves significantly
-  - The user clicks "Refresh Edges" button
+  - The user clicks "Detect Edges" button
   - The user manually adjusts corners
 
-### 2. **"Refresh Edges" Button**
+### 2. **"Detect Edges" Button**
 - New button in the control panel
 - Forces edge detection to re-run on the current frame
 - Use this when:
@@ -39,7 +39,7 @@
 2. **Wait for automatic detection** (green outline appears when page is detected)
 3. **Fine-tune if needed**:
    - Click and drag any red corner circle to adjust its position
-   - Or click "Refresh Edges" to re-detect from scratch
+   - Or click "Detect Edges" to re-detect from scratch
 4. **Press Space** (or click "Capture Page") to scan with current corners
 
 ## Technical Details

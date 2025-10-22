@@ -228,7 +228,7 @@ class SheetMusicScannerApp:
         ttk.Button(control_frame, text="Save", 
                   command=self.save_pdf, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
-        ttk.Button(control_frame, text="Refresh Edges", 
+        ttk.Button(control_frame, text="Detect Edges", 
                   command=self.force_edge_detection, padding=(5, 3)).pack(side=tk.LEFT, padx=2)
         
         ttk.Button(control_frame, text="Clear All", 
@@ -266,6 +266,9 @@ class SheetMusicScannerApp:
         self.page_listbox = tk.Listbox(list_frame, yscrollcommand=scrollbar.set)
         self.page_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.config(command=self.page_listbox.yview)
+        
+        # Bind double-click to open preview
+        self.page_listbox.bind("<Double-Button-1>", lambda e: self.preview_selected_page())
         
         # Page management buttons
         page_btn_frame = ttk.Frame(right_panel)
@@ -556,7 +559,7 @@ class SheetMusicScannerApp:
             is_landscape_page = self.processor.is_landscape(self.detected_corners)
             if is_landscape_page:
                 # Add rotation indicator text
-                cv2.putText(overlay, "Page Detected (LANDSCAPE - will auto-rotate) - Press SPACE", 
+                cv2.putText(overlay, "Page Detected (LANDSCAPE - will auto-rotate)", 
                            (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
                 
                 # Draw rotation arrow indicator
@@ -571,7 +574,7 @@ class SheetMusicScannerApp:
                 cv2.arrowedLine(overlay, (center_x - 10, center_y - 35), arrow_tip, (255, 255, 0), 3, tipLength=0.5)
             else:
                 # Add "Page Detected" text
-                cv2.putText(overlay, "Page Detected (PORTRAIT) - Press SPACE to capture", 
+                cv2.putText(overlay, "Page Detected (PORTRAIT)", 
                            (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
             
             # Add instruction for corner adjustment
@@ -579,7 +582,7 @@ class SheetMusicScannerApp:
                        (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
         else:
             # No page detected
-            cv2.putText(overlay, "No page detected - Adjust positioning or click 'Refresh Edges'", 
+            cv2.putText(overlay, "No page detected - Adjust positioning or click 'Detect Edges'", 
                        (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
         
         return overlay
@@ -725,7 +728,7 @@ class SheetMusicScannerApp:
         
         # Check if we have detected corners
         if self.detected_corners is None:
-            messagebox.showwarning("Warning", "No page detected. Please adjust positioning or click 'Refresh Edges'")
+            messagebox.showwarning("Warning", "No page detected. Please adjust positioning or click 'Detect Edges'")
             return
         
         # Create processing dialog
@@ -902,8 +905,18 @@ class SheetMusicScannerApp:
                 def make_click_handler(page_index):
                     return lambda e: self._on_thumbnail_click(page_index)
                 
+                def make_double_click_handler(page_index):
+                    return lambda e: self._on_thumbnail_double_click(page_index)
+                
+                # Single click to select
                 img_label.bind("<Button-1>", make_click_handler(i))
                 thumb_frame.bind("<Button-1>", make_click_handler(i))
+                page_num_label.bind("<Button-1>", make_click_handler(i))
+                
+                # Double click to open preview
+                img_label.bind("<Double-Button-1>", make_double_click_handler(i))
+                thumb_frame.bind("<Double-Button-1>", make_double_click_handler(i))
+                page_num_label.bind("<Double-Button-1>", make_double_click_handler(i))
             
             # Update scroll region
             self.gallery_frame_inner.update_idletasks()
@@ -923,6 +936,13 @@ class SheetMusicScannerApp:
         self.page_listbox.selection_clear(0, tk.END)
         self.page_listbox.selection_set(page_index)
         self.page_listbox.see(page_index)
+    
+    def _on_thumbnail_double_click(self, page_index):
+        """Handle double-click on a thumbnail to preview that page."""
+        # First select the page
+        self._on_thumbnail_click(page_index)
+        # Then open the preview
+        self.preview_selected_page()
     
     def delete_selected_page(self):
         """Delete the selected page."""
@@ -978,7 +998,20 @@ class SheetMusicScannerApp:
             # Create preview window
             preview_window = tk.Toplevel(self.root)
             preview_window.title(f"Page {index + 1} Preview - Scroll to Zoom, Drag to Pan")
-            preview_window.geometry("1000x800")
+            
+            # Calculate window size: full screen height, same aspect ratio as image
+            screen_height = preview_window.winfo_screenheight()
+            window_height = screen_height - 80  # Leave room for taskbar
+            
+            img_height, img_width = image.shape[:2]
+            img_aspect = img_width / img_height
+            window_width = int(window_height * img_aspect)
+            
+            # Position window centered horizontally
+            screen_width = preview_window.winfo_screenwidth()
+            x_position = max(0, (screen_width - window_width) // 2)
+            
+            preview_window.geometry(f"{window_width}x{window_height}+{x_position}+0")
             
             # Create a frame for the canvas and scrollbars
             frame = ttk.Frame(preview_window)
@@ -995,7 +1028,7 @@ class SheetMusicScannerApp:
             v_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
             canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
             
-            # Store zoom and pan state
+            # Store zoom and pan state (initialize with 1.0, will be updated after window is ready)
             preview_state = {
                 'image': image,
                 'zoom': 1.0,
@@ -1093,9 +1126,30 @@ class SheetMusicScannerApp:
                 canvas.configure(cursor="")
             
             def on_double_click(event):
-                """Reset zoom to 100%."""
-                preview_state['zoom'] = 1.0
+                """Reset zoom to fit entire image."""
+                # Recalculate zoom to fit
+                canvas.update_idletasks()
+                canvas_width = canvas.winfo_width()
+                canvas_height = canvas.winfo_height()
+                
+                # Safety check for canvas size
+                if canvas_width <= 1 or canvas_height <= 1:
+                    return
+                
+                img = preview_state['image']
+                zoom_to_fit_width = (canvas_width - 20) / img.shape[1]
+                zoom_to_fit_height = (canvas_height - 20) / img.shape[0]
+                calculated_zoom = min(zoom_to_fit_width, zoom_to_fit_height)
+                
+                # Ensure zoom is valid
+                preview_state['zoom'] = max(0.1, calculated_zoom)
+                
                 update_image()
+                
+                # Center the image
+                canvas.update_idletasks()
+                canvas.xview_moveto(0)
+                canvas.yview_moveto(0)
             
             # Bind events
             canvas.bind("<MouseWheel>", on_mouse_wheel)
@@ -1111,13 +1165,37 @@ class SheetMusicScannerApp:
             ttk.Label(instruction_frame, text="🔍 Scroll to Zoom  •  Drag to Pan  •  Double-Click to Reset", 
                      font=("Arial", 9)).pack()
             
-            # Initial display
-            update_image()
+            def initial_setup():
+                """Set up initial zoom after window is fully rendered."""
+                # Wait for canvas to be properly sized
+                canvas.update_idletasks()
+                canvas_width = canvas.winfo_width()
+                canvas_height = canvas.winfo_height()
+                
+                # If canvas still not sized properly, retry later
+                if canvas_width <= 1 or canvas_height <= 1:
+                    preview_window.after(50, initial_setup)
+                    return
+                
+                # Calculate zoom to fit entire image
+                img = preview_state['image']
+                zoom_to_fit_width = (canvas_width - 20) / img.shape[1]
+                zoom_to_fit_height = (canvas_height - 20) / img.shape[0]
+                calculated_zoom = min(zoom_to_fit_width, zoom_to_fit_height)
+                
+                # Ensure zoom is valid (positive and not too small)
+                preview_state['zoom'] = max(0.1, calculated_zoom)
+                
+                # Display the image
+                update_image()
+                
+                # Center the view (start at top-left since image fits in window)
+                canvas.update_idletasks()
+                canvas.xview_moveto(0)
+                canvas.yview_moveto(0)
             
-            # Center the view
-            canvas.update_idletasks()
-            canvas.xview_moveto(0.25)
-            canvas.yview_moveto(0.25)
+            # Delay initial setup until window is fully rendered
+            preview_window.after(100, initial_setup)
     
     def clear_all_pages(self):
         """Clear all captured pages."""
@@ -1825,12 +1903,12 @@ class SheetMusicScannerApp:
             self.update_page_list()
             self.update_page_gallery()
             
-            self.status_label.config(text=f"PDF saved and cleared: {pdf_path}")
+            self.status_label.config(text=f"PDF saved: {pdf_path}")
             
             # Show timed notification (auto-closes after 2 seconds)
             self._show_timed_notification(
                 title="✅ Success",
-                message=f"PDF saved and cleared!\n\n{os.path.basename(pdf_path)}\n\nReady to scan next piece.",
+                message=f"PDF saved.\n\n{os.path.basename(pdf_path)}\n\nReady to scan next piece.",
                 duration=2000  # 2 seconds
             )
             

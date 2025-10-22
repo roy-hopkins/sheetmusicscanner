@@ -1126,7 +1126,7 @@ class ImageProcessor:
             is_landscape_page = self.is_landscape(corners)
             if is_landscape_page:
                 # Add rotation indicator text
-                cv2.putText(overlay, "Page Detected (LANDSCAPE - will auto-rotate) - Press SPACE", 
+                cv2.putText(overlay, "Page Detected (LANDSCAPE - will auto-rotate)", 
                            (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
                 
                 # Draw rotation arrow indicator
@@ -1141,7 +1141,7 @@ class ImageProcessor:
                 cv2.arrowedLine(overlay, (center_x - 10, center_y - 35), arrow_tip, (255, 255, 0), 3, tipLength=0.5)
             else:
                 # Add "Page Detected" text
-                cv2.putText(overlay, "Page Detected (PORTRAIT) - Press SPACE to capture", 
+                cv2.putText(overlay, "Page Detected (PORTRAIT)", 
                            (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
         else:
             # No page detected

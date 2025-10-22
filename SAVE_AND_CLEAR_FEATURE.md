@@ -108,7 +108,7 @@ def save_and_clear_pdf(self):
 
 ### Success
 ```
-PDF saved and cleared: D:\SheetMusic\Title\Title - Instrument.pdf
+PDF saved: D:\SheetMusic\Title\Title - Instrument.pdf
 ```
 
 ### Error
