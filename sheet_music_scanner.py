@@ -941,18 +941,28 @@ class SheetMusicScannerApp:
                                 font=("Arial", 9), justify=tk.CENTER)
         detail_label.pack(pady=(0, 10))
         
-        # Progress bar (indeterminate)
-        progress_bar = ttk.Progressbar(frame, mode='indeterminate', length=300)
+        # Progress bar (determinate mode)
+        progress_bar = ttk.Progressbar(frame, mode='determinate', length=300, maximum=100)
         progress_bar.pack(pady=10)
-        progress_bar.start(10)
+        progress_bar['value'] = 10
         
         # Force update to show the dialog
         progress_window.update()
         self.status_label.config(text="Processing page...")
         
         try:
+            # Update progress - edge detection
+            detail_label.config(text="Detecting edges...")
+            progress_bar['value'] = 20
+            progress_window.update()
+            
             # Make a copy of the current frame for processing (camera buffer gets reused)
             frame_copy = self.current_frame.copy()
+            
+            # Update progress - image processing
+            detail_label.config(text="Processing image...")
+            progress_bar['value'] = 40
+            progress_window.update()
             
             # Process the image using cached corners
             img_config = self.config.get("image_processing", {})
@@ -978,15 +988,29 @@ class SheetMusicScannerApp:
             del frame_copy
             
             if success and processed is not None:
+                # Update progress - saving
+                detail_label.config(text="Saving page...")
+                progress_bar['value'] = 80
+                progress_window.update()
+                
                 # Add to page manager
                 output_config = self.config.get("output", {})
                 self.page_manager.add_page(processed, 
                                           image_format=output_config.get("image_format", "jpg"))
                 
+                # Update progress - updating UI
+                detail_label.config(text="Updating display...")
+                progress_bar['value'] = 90
+                progress_window.update()
+                
                 # Update UI
                 self.update_page_list()
                 self.update_page_gallery()  # Update the preview panel
                 self.status_label.config(text=f"Page captured! Total: {self.page_manager.get_page_count()}")
+                
+                # Complete
+                progress_bar['value'] = 100
+                progress_window.update()
                 
                 # Check if this is the first page for metadata extraction
                 is_first_page = self.page_manager.get_page_count() == 1
@@ -2386,10 +2410,10 @@ class SheetMusicScannerApp:
                                 font=("Arial", 9), justify=tk.CENTER, foreground="gray")
         detail_label.pack(pady=(0, 10))
         
-        # Progress bar
-        progress_bar = ttk.Progressbar(frame, mode='indeterminate', length=350)
+        # Progress bar (determinate mode)
+        progress_bar = ttk.Progressbar(frame, mode='determinate', length=350, maximum=100)
         progress_bar.pack(pady=10)
-        progress_bar.start(10)
+        progress_bar['value'] = 10
         
         # Force update to show the dialog
         progress_window.update()
@@ -2398,6 +2422,11 @@ class SheetMusicScannerApp:
             self.metadata_status_label.config(text="🤖 Extracting metadata...")
             self.status_label.config(text="Extracting metadata with AI...")
             self.root.update()
+            
+            # Update progress - loading page
+            detail_label.config(text="Loading first page...")
+            progress_bar['value'] = 15
+            progress_window.update()
             
             # Get first page
             first_page = self.page_manager.get_page(0)
@@ -2408,8 +2437,9 @@ class SheetMusicScannerApp:
             
             print(f"DEBUG: First page shape: {first_page.shape}")
             
-            # Update progress message
-            detail_label.config(text="Running OCR on first page...")
+            # Update progress message - OCR starting
+            detail_label.config(text="Running OCR on first page...\n(This may take a few seconds)")
+            progress_bar['value'] = 25
             progress_window.update()
             
             # Extract text using the same method as "Extract text from first page" feature
@@ -2421,6 +2451,11 @@ class SheetMusicScannerApp:
                 metadata_only=True       # Extract metadata region only (above first staff)
             )
             
+            # Update progress - OCR complete
+            detail_label.config(text="OCR complete. Analyzing with LLM...")
+            progress_bar['value'] = 60
+            progress_window.update()
+            
             print(f"DEBUG: Extracted OCR text ({len(ocr_text)} chars):")
             if len(ocr_text) > 500:
                 print(f"{ocr_text[:500]}...")  # First 500 chars
@@ -2429,10 +2464,20 @@ class SheetMusicScannerApp:
             
             # Update progress message
             detail_label.config(text="Analyzing text with LLM (5-10 seconds)...")
+            progress_bar['value'] = 70
             progress_window.update()
             
             # Use LLM to extract structured metadata
             metadata = self.llm_extractor.extract_metadata(ocr_text)
+            
+            # Update progress - complete
+            detail_label.config(text="Metadata extraction complete!")
+            progress_bar['value'] = 100
+            progress_window.update()
+            
+            # Brief delay to show completion
+            self.root.after(300, lambda: None)
+            progress_window.update()
             
             # Close the progress window
             progress_window.destroy()
