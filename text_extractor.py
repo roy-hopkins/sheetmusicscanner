@@ -422,59 +422,6 @@ class TextExtractor:
         except Exception as e:
             return f"Error: {str(e)}"
     
-    def extract_text_with_confidence(self, image: np.ndarray, preprocess: bool = True) -> dict:
-        """
-        Extract text with confidence scores for each word.
-        
-        Args:
-            image: Input image (BGR or grayscale)
-            preprocess: Whether to preprocess the image for better OCR
-            
-        Returns:
-            Dictionary with detailed OCR data
-        """
-        if not TESSERACT_AVAILABLE:
-            return {"error": "Tesseract OCR not available"}
-        
-        try:
-            # Preprocess if requested
-            if preprocess:
-                processed_image = self.preprocess_for_ocr(image)
-            else:
-                processed_image = image
-            
-            # Get detailed data
-            data = pytesseract.image_to_data(processed_image, output_type=pytesseract.Output.DICT)
-            
-            # Extract text with confidence
-            results = {
-                'full_text': pytesseract.image_to_string(processed_image).strip(),
-                'words': [],
-                'average_confidence': 0
-            }
-            
-            confidences = []
-            for i in range(len(data['text'])):
-                if int(data['conf'][i]) > 0:  # Only include recognized text
-                    word_info = {
-                        'text': data['text'][i],
-                        'confidence': int(data['conf'][i]),
-                        'left': data['left'][i],
-                        'top': data['top'][i],
-                        'width': data['width'][i],
-                        'height': data['height'][i]
-                    }
-                    results['words'].append(word_info)
-                    confidences.append(int(data['conf'][i]))
-            
-            if confidences:
-                results['average_confidence'] = sum(confidences) / len(confidences)
-            
-            return results
-            
-        except Exception as e:
-            return {"error": f"Error during OCR: {str(e)}"}
-    
     def is_tesseract_installed(self) -> bool:
         """
         Check if Tesseract is properly installed and accessible.
@@ -490,19 +437,3 @@ class TextExtractor:
             return True
         except Exception:
             return False
-    
-    def get_tesseract_languages(self) -> list:
-        """
-        Get list of installed Tesseract languages.
-        
-        Returns:
-            List of language codes
-        """
-        if not TESSERACT_AVAILABLE:
-            return []
-        
-        try:
-            langs = pytesseract.get_languages()
-            return langs
-        except Exception:
-            return []

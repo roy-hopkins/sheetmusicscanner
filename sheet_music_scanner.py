@@ -560,7 +560,7 @@ class SheetMusicScannerApp:
             if is_landscape_page:
                 # Add rotation indicator text
                 cv2.putText(overlay, "Page Detected (LANDSCAPE - will auto-rotate)", 
-                           (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                           (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 255, 0), 3)
                 
                 # Draw rotation arrow indicator
                 rect = self.processor.order_points(self.detected_corners.astype(np.float32))
@@ -575,15 +575,15 @@ class SheetMusicScannerApp:
             else:
                 # Add "Page Detected" text
                 cv2.putText(overlay, "Page Detected (PORTRAIT)", 
-                           (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                           (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 255, 0), 3)
             
             # Add instruction for corner adjustment
             cv2.putText(overlay, "Drag corners to adjust", 
-                       (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+                       (10, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
         else:
             # No page detected
             cv2.putText(overlay, "No page detected - Adjust positioning or click 'Detect Edges'", 
-                       (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+                       (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 255), 3)
         
         return overlay
     

@@ -94,22 +94,6 @@ class PageManager:
         """Get the number of pages."""
         return len(self.pages)
     
-    def reorder_pages(self, new_order: List[int]) -> bool:
-        """
-        Reorder pages according to a new index order.
-        
-        Args:
-            new_order: List of indices in the new order
-            
-        Returns:
-            True if successful, False otherwise
-        """
-        if len(new_order) != len(self.pages) or set(new_order) != set(range(len(self.pages))):
-            return False
-        
-        self.pages = [self.pages[i] for i in new_order]
-        return True
-    
     def move_page(self, from_index: int, to_index: int) -> bool:
         """
         Move a page from one position to another.
@@ -143,30 +127,3 @@ class PageManager:
         if os.path.exists(self.temp_dir):
             shutil.rmtree(self.temp_dir)
             self._ensure_directories()
-    
-    def get_thumbnail(self, index: int, max_size: tuple = (200, 280)) -> Optional[np.ndarray]:
-        """
-        Get a thumbnail version of a page.
-        
-        Args:
-            index: Index of the page
-            max_size: Maximum size for the thumbnail (width, height)
-            
-        Returns:
-            Thumbnail image or None if not found
-        """
-        image = self.get_page(index)
-        if image is None:
-            return None
-        
-        # Calculate scaling factor
-        h, w = image.shape[:2]
-        scale = min(max_size[0] / w, max_size[1] / h)
-        
-        if scale < 1.0:
-            new_w = int(w * scale)
-            new_h = int(h * scale)
-            thumbnail = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA)
-            return thumbnail
-        
-        return image
