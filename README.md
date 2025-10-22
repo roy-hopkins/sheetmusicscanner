@@ -65,15 +65,19 @@ python sheet_music_scanner.py
 3. Capture pages (Space key or button)
 4. Save as PDF or export images
 
+**Alternative**: Drag and drop a JPG or PDF file onto the live camera preview to process an existing file with edge detection.
+
 ---
 
 ## How to Use
+- **Drag & Drop Files**: Drop JPG/PDF files onto the camera preview to process them with edge detection
 - **Adjust Edges**: Drag red corner handles or click Refresh Edges
 - **Preview Pages**: Zoom/pan with mouse wheel and drag
 - **Keyboard Shortcuts**:
   - Space: Capture page
   - Ctrl+S: Save PDF
   - Delete: Remove page
+  - Click "Detect Edges" to return to camera mode after dropping a file
 
 ---
 

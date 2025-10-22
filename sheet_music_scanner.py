@@ -11,6 +11,14 @@ import gc
 from PIL import Image, ImageTk
 import numpy as np
 
+# Try to import tkinterdnd2 for drag and drop support
+try:
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+    TKINTERDND_AVAILABLE = True
+except ImportError:
+    TKINTERDND_AVAILABLE = False
+    TkinterDnD = None
+
 from src.webcam_capture import WebcamCapture
 from src.image_processor import ImageProcessor
 from src.page_manager import PageManager
@@ -89,6 +97,9 @@ class SheetMusicScannerApp:
         self.is_scanning = False
         self.current_frame = None
         self.preview_mode = True
+        self.dropped_file_mode = False  # Track if using dropped file instead of camera
+        self.dropped_file_frame = None  # Store frame from dropped file
+        self._preview_after_id = None  # Track scheduled update_preview calls
         
         # Edge detection state - only update when frame changes significantly
         self.detected_corners = None
@@ -182,6 +193,9 @@ class SheetMusicScannerApp:
         
         self.preview_label = ttk.Label(camera_frame, text="Camera Preview", background="black")
         self.preview_label.pack(fill=tk.BOTH, expand=True)
+        
+        # Enable drag and drop
+        self._setup_drag_and_drop()
         
         # Bind mouse events for corner dragging
         self.preview_label.bind("<Button-1>", self.on_preview_click)
@@ -402,10 +416,160 @@ class SheetMusicScannerApp:
     def toggle_scanning(self):
         """Stop scanning mode (called by Ctrl+T key)."""
         if self.is_scanning:
+            # Cancel any pending preview updates
+            if self._preview_after_id is not None:
+                self.root.after_cancel(self._preview_after_id)
+                self._preview_after_id = None
+            
             # Stop scanning
             self.is_scanning = False
             self.camera.release()
             self.status_label.config(text="Scanning stopped - close window to exit")
+    
+    def _setup_drag_and_drop(self):
+        """Setup drag and drop functionality for the preview label."""
+        if not TKINTERDND_AVAILABLE:
+            # Drag and drop not available - add a label hint
+            return
+        
+        # Register the preview label for drag and drop
+        self.preview_label.drop_target_register(DND_FILES)
+        self.preview_label.dnd_bind('<<Drop>>', self._on_drop)
+    
+    def _on_drop(self, event):
+        """Handle file drop on preview label."""
+        if event.data:
+            # Extract file path - tkinterdnd2 returns data with curly braces around paths with spaces
+            file_path = event.data
+            
+            # Debug: print the raw event data
+            print(f"Raw event.data: '{event.data}'")
+            
+            # tkinterdnd2 wraps paths with spaces in curly braces
+            # For multiple files, they're separated by spaces outside the braces
+            if file_path.startswith('{'):
+                # Path has spaces and is wrapped in braces
+                # Extract everything between the first { and matching }
+                end_brace = file_path.find('}')
+                if end_brace != -1:
+                    file_path = file_path[1:end_brace]
+            else:
+                # Path without spaces - take first word if multiple files
+                if ' ' in file_path:
+                    file_path = file_path.split()[0]
+            
+            # Debug: print the file path and extension
+            print(f"Processed file path: '{file_path}'")
+            
+            # Check if it's a supported file type
+            ext = os.path.splitext(file_path)[1].lower()
+            print(f"Extension: '{ext}'")
+            
+            if ext in ['.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.tif']:
+                self._load_image_file(file_path)
+            elif ext == '.pdf':
+                self._load_pdf_file(file_path)
+            else:
+                messagebox.showwarning("Unsupported File", 
+                                     f"File type '{ext}' is not supported.\n"
+                                     "Supported: JPG, PNG, BMP, TIFF, PDF")
+                messagebox.showwarning("Unsupported File", 
+                                     f"File type '{ext}' is not supported.\n"
+                                     "Supported: JPG, PNG, BMP, TIFF, PDF")
+    
+    def _load_image_file(self, file_path):
+        """Load an image file and use it as the current frame."""
+        try:
+            # Cancel any pending preview updates
+            if self._preview_after_id is not None:
+                self.root.after_cancel(self._preview_after_id)
+                self._preview_after_id = None
+            
+            # Read image using OpenCV
+            frame = cv2.imread(file_path)
+            
+            if frame is None:
+                messagebox.showerror("Error", f"Could not load image: {file_path}")
+                return
+            
+            # Stop camera if running
+            if self.is_scanning and self.camera:
+                self.camera.release()
+            
+            # Clean up old dropped file frame
+            if self.dropped_file_frame is not None:
+                del self.dropped_file_frame
+            
+            # Store the frame
+            self.dropped_file_frame = frame
+            self.dropped_file_mode = True
+            self.is_scanning = True  # Enable preview updates
+            
+            # Force edge detection on the new frame
+            self.last_detection_frame = None
+            self.detected_corners = None
+            
+            self.status_label.config(text=f"Loaded: {os.path.basename(file_path)} - Press Space to capture")
+            
+            # Trigger an immediate preview update
+            self.update_preview()
+            
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to load image:\n{str(e)}")
+    
+    def _load_pdf_file(self, file_path):
+        """Load first page of a PDF file and use it as the current frame."""
+        try:
+            # Cancel any pending preview updates
+            if self._preview_after_id is not None:
+                self.root.after_cancel(self._preview_after_id)
+                self._preview_after_id = None
+            
+            # Import pdf2image for converting PDF to image
+            try:
+                from pdf2image import convert_from_path
+            except ImportError:
+                messagebox.showerror("Missing Dependency", 
+                                   "pdf2image library is required to load PDF files.\n"
+                                   "Install it with: pip install pdf2image\n"
+                                   "You also need to install Poppler for Windows.")
+                return
+            
+            # Convert first page of PDF to image
+            images = convert_from_path(file_path, first_page=1, last_page=1, dpi=200)
+            
+            if not images:
+                messagebox.showerror("Error", "Could not extract image from PDF")
+                return
+            
+            # Convert PIL image to OpenCV format
+            pil_image = images[0]
+            frame = cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
+            
+            # Stop camera if running
+            if self.is_scanning and self.camera:
+                self.camera.release()
+            
+            # Clean up old dropped file frame
+            if self.dropped_file_frame is not None:
+                del self.dropped_file_frame
+            
+            # Store the frame
+            self.dropped_file_frame = frame
+            self.dropped_file_mode = True
+            self.is_scanning = True  # Enable preview updates
+            
+            # Force edge detection on the new frame
+            self.last_detection_frame = None
+            self.detected_corners = None
+            
+            self.status_label.config(text=f"Loaded PDF: {os.path.basename(file_path)} - Press Space to capture")
+            
+            # Trigger an immediate preview update
+            self.update_preview()
+            
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to load PDF:\n{str(e)}")
     
     def force_edge_detection(self):
         """Force edge detection to update on current frame."""
@@ -414,7 +578,19 @@ class SheetMusicScannerApp:
             del self.last_detection_frame
         self.last_detection_frame = None
         self.detected_corners = None
-        self.status_label.config(text="Edge detection refreshed")
+        
+        # If in dropped file mode, clear it to return to camera
+        if self.dropped_file_mode:
+            self.dropped_file_mode = False
+            if self.dropped_file_frame is not None:
+                del self.dropped_file_frame
+                self.dropped_file_frame = None
+            # Restart camera
+            if not self.camera.start():
+                messagebox.showerror("Error", "Could not restart camera")
+            self.status_label.config(text="Returned to camera - Edge detection refreshed")
+        else:
+            self.status_label.config(text="Edge detection refreshed")
     
     def frame_changed_significantly(self, frame):
         """
@@ -613,10 +789,17 @@ class SheetMusicScannerApp:
             self.preview_label.configure(image='')
             self.preview_label.imgtk = None
             # Skip this frame, but schedule next update - DON'T DUPLICATE SCHEDULING!
-            self.root.after(33, self.update_preview)
+            self._preview_after_id = self.root.after(33, self.update_preview)
             return  # CRITICAL: return here to prevent double scheduling at end
         
-        ret, frame = self.camera.read_frame()
+        # Get frame from either dropped file or camera
+        if self.dropped_file_mode and self.dropped_file_frame is not None:
+            # Use dropped file frame
+            frame = self.dropped_file_frame
+            ret = True
+        else:
+            # Use camera frame
+            ret, frame = self.camera.read_frame()
         
         if ret and frame is not None:
             # Don't copy the entire frame - just reference it
@@ -718,7 +901,7 @@ class SheetMusicScannerApp:
         
         # Schedule next update (30 FPS = ~33ms delay)
         if self.is_scanning:
-            self.root.after(33, self.update_preview)
+            self._preview_after_id = self.root.after(33, self.update_preview)
     
     def capture_page(self):
         """Capture and process the current frame."""
@@ -2513,7 +2696,12 @@ class SheetMusicScannerApp:
 
 def main():
     """Main entry point for the application."""
-    root = tk.Tk()
+    # Use TkinterDnD.Tk if available for drag-and-drop support
+    if TKINTERDND_AVAILABLE:
+        root = TkinterDnD.Tk()
+    else:
+        root = tk.Tk()
+    
     app = SheetMusicScannerApp(root)
     root.mainloop()
 
