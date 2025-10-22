@@ -11,12 +11,12 @@ import gc
 from PIL import Image, ImageTk
 import numpy as np
 
-from webcam_capture import WebcamCapture
-from image_processor import ImageProcessor
-from page_manager import PageManager
-from pdf_generator import PDFGenerator
-from text_extractor import TextExtractor, TESSERACT_AVAILABLE
-from llm_metadata_extractor import LLMMetadataExtractor
+from src.webcam_capture import WebcamCapture
+from src.image_processor import ImageProcessor
+from src.page_manager import PageManager
+from src.pdf_generator import PDFGenerator
+from src.text_extractor import TextExtractor, TESSERACT_AVAILABLE
+from src.llm_metadata_extractor import LLMMetadataExtractor
 
 
 class SheetMusicScannerApp:
