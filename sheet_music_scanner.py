@@ -104,9 +104,11 @@ class SheetMusicScannerApp:
         # Edge detection state - only update when frame changes significantly
         self.detected_corners = None
         self.last_detection_frame = None
-        self.edge_detection_threshold = 30.0  # Mean pixel difference threshold
+        self.edge_detection_threshold = 50.0  # Mean pixel difference threshold (lower = more sensitive)
         self.dragging_corner = None  # Index of corner being dragged
         self.corner_radius = 15  # Radius for corner hit detection
+        self._last_movement_time = 0  # Track when last significant movement occurred
+        self._movement_settle_delay = 2.0  # Wait 2 seconds after movement stops before detecting edges
         
         # Memory management - periodic garbage collection
         self._frame_count = 0
@@ -805,30 +807,38 @@ class SheetMusicScannerApp:
             # Don't copy the entire frame - just reference it
             self.current_frame = frame
             
-            # Check if we need to re-detect edges
-            if self.frame_changed_significantly(frame):
-                # Frame changed significantly - re-detect edges
-                success, corners = self.processor.detect_edges(frame)
-                if success and corners is not None:
-                    self.detected_corners = corners
-                    # Store only a small grayscale version for comparison, not full color frame
-                    # This prevents memory leak from storing large frames
-                    gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                    # Downsample for efficiency (we only need it for frame comparison)
-                    h, w = gray_frame.shape
-                    small_gray = cv2.resize(gray_frame, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
-                    
-                    # Clean up old detection frame
-                    if self.last_detection_frame is not None:
-                        del self.last_detection_frame
-                    
-                    self.last_detection_frame = small_gray
-                    
-                    # Clean up temporary arrays
-                    del gray_frame
-                else:
-                    # Detection failed - clear corners
-                    self.detected_corners = None
+            # Check if frame has changed significantly (only if we have a reference frame)
+            if self.last_detection_frame is not None:
+                frame_changed = self.frame_changed_significantly(frame)
+                
+                if frame_changed:
+                    # Movement detected - clear corners and reset timer
+                    self._last_movement_time = time.time()
+                    if self.detected_corners is not None:
+                        self.detected_corners = None
+            
+            # Check if enough time has passed since last movement to settle
+            time_since_movement = time.time() - self._last_movement_time
+            
+            # Only detect edges if frame has been stable for the settle delay period
+            if time_since_movement >= self._movement_settle_delay:
+                # Frame has settled - detect edges if we don't have them
+                if self.detected_corners is None:
+                    success, corners = self.processor.detect_edges(frame)
+                    if success and corners is not None:
+                        self.detected_corners = corners
+                        
+                        # Store reference frame of successfully detected page
+                        # This allows us to detect when it changes to a different page
+                        gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                        h, w = gray_frame.shape
+                        small_gray = cv2.resize(gray_frame, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+                        
+                        if self.last_detection_frame is not None:
+                            del self.last_detection_frame
+                        
+                        self.last_detection_frame = small_gray
+                        del gray_frame
             
             # Draw overlay using cached corners
             display_frame = self.draw_cached_overlay(frame)
