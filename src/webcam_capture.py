@@ -26,27 +26,69 @@ class WebcamCapture:
         
     def start(self) -> bool:
         """
-        Start the webcam capture.
+        Start capturing from the webcam.
         
         Returns:
-            True if camera started successfully, False otherwise
+            bool: True if camera started successfully
         """
-        self.cap = cv2.VideoCapture(self.camera_index)
-        
-        if not self.cap.isOpened():
-            print(f"Error: Could not open camera {self.camera_index}")
-            return False
+        try:
+            # Try DirectShow backend first (faster on Windows)
+            print("Attempting to open camera with DirectShow backend...")
+            self.cap = cv2.VideoCapture(self.camera_index, cv2.CAP_DSHOW)
             
-        # Set resolution
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
-        
-        # Verify actual resolution
-        actual_width = self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-        actual_height = self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-        print(f"Camera resolution: {int(actual_width)}x{int(actual_height)}")
-        
-        return True
+            if not self.cap.isOpened():
+                print("DirectShow failed, falling back to default backend...")
+                # Fallback to default backend
+                self.cap = cv2.VideoCapture(self.camera_index)
+            else:
+                print("✓ Using DirectShow backend")
+            
+            if not self.cap.isOpened():
+                print("❌ Failed to open camera")
+                return False
+            
+            # Get backend name
+            backend_name = self.cap.getBackendName()
+            print(f"Active backend: {backend_name}")
+            
+            # Set FPS first (critical for performance!)
+            print("Setting camera FPS to 30...")
+            self.cap.set(cv2.CAP_PROP_FPS, 30)
+            
+            # Set resolution
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+            
+            # Try different methods to reduce buffer lag
+            self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            
+            # Additional performance settings for DirectShow
+            if backend_name == "DSHOW":
+                # Use MJPEG format for faster transfer (compressed)
+                self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
+                # Try setting auto exposure to 1 (on) instead of 3
+                self.cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)
+            
+            # Get actual camera settings
+            actual_width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            actual_height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            fps = self.cap.get(cv2.CAP_PROP_FPS)
+            
+            print(f"Camera started successfully:")
+            print(f"  Requested: {self.width}x{self.height}")
+            print(f"  Actual: {actual_width}x{actual_height}")
+            print(f"  FPS: {fps}")
+            print(f"  Buffer size: {int(self.cap.get(cv2.CAP_PROP_BUFFERSIZE))}")
+            
+            # Warm up the camera by grabbing a few frames
+            print("Warming up camera...")
+            for _ in range(5):
+                self.cap.grab()
+            
+            return True
+        except Exception as e:
+            print(f"❌ Error starting camera: {e}")
+            return False
     
     def read_frame(self) -> Tuple[bool, Optional[np.ndarray]]:
         """
@@ -57,8 +99,16 @@ class WebcamCapture:
         """
         if self.cap is None or not self.cap.isOpened():
             return False, None
-            
-        ret, frame = self.cap.read()
+        
+        # Use grab() + retrieve() instead of read() for better performance
+        # grab() quickly grabs the latest frame without decoding
+        # retrieve() decodes only the grabbed frame
+        # This is faster than read() which does both sequentially
+        ret = self.cap.grab()
+        if not ret:
+            return False, None
+        
+        ret, frame = self.cap.retrieve()
         return ret, frame
     
     def release(self):

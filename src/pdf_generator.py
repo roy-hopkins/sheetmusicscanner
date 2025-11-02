@@ -3,7 +3,7 @@ PDF generation module for sheet music scanner.
 Combines multiple scanned pages into a single PDF document.
 """
 import os
-from typing import List
+from typing import List, Optional
 from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import inch
@@ -173,7 +173,3 @@ class PDFGenerator:
         # Note: This requires PyPDF2 or similar library
         # For now, this is a placeholder for future implementation
         raise NotImplementedError("PDF metadata editing requires additional dependencies (PyPDF2)")
-
-
-# Import statement fix
-from typing import Optional
